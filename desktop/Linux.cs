@@ -75,7 +75,12 @@ static unsafe class X
 
     [UnmanagedCallersOnly] static int Ignore(IntPtr d, IntPtr e) => 0;
     /// Xlib ends the program at the first error by default, for instance when a window closes just before it is asked about.
-    public static void Setup() { XInitThreads(); XSetErrorHandler(&Ignore); }
+    public static void Setup()
+    {
+        setenv("__GL_YIELD", "USLEEP", 0);      // otherwise NVIDIA's driver keeps a whole core busy while the window waits for the next picture
+        XInitThreads(); XSetErrorHandler(&Ignore);
+    }
+    [DllImport("libc")] static extern int setenv(string name, string value, int replace);       // .NET's own only changes its copy, which the driver never sees
 }
 
 /// Linux with an X11 session.
