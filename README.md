@@ -2,7 +2,7 @@
 
 Your mouse pointer, replaced by a little cat that runs after your mouse. Or a fox. Or a bunny.
 
-> This is a fork of [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor). It adds the playground, sprite sheet and mechanism screens and nine more cats, and runs the same on Windows and Ubuntu. The download links below are for the original, without those. Build this one with `./build.sh` on a Mac, or `desktop/package.sh` for Windows and Ubuntu.
+> This is a fork of [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor). It adds the playground, sprite sheet and mechanism screens and nine more cats and a chibi, and runs the same on Mac, Windows and Ubuntu from one small Rust program. The download links below are for the original, without those. To build this one, see [below](#build-it-yourself).
 
 ![Characters running and talking](docs/demo.gif)
 
@@ -24,7 +24,7 @@ Open **cat-cursor.exe**. Windows 10 and 11 show a blue warning, because the app 
 
 ## Install on Ubuntu
 
-`sudo apt install ./cat-cursor_1.5.0_amd64.deb`, then open **Cat Cursor** from your programs. `sudo apt remove cat-cursor` takes it away again. Tested on 20.04, 22.04 and 24.04.
+`sudo apt install ./cat-cursor_2.0.0_amd64.deb`, then open **Cat Cursor** from your programs. `sudo apt remove cat-cursor` takes it away again. Tested on 20.04, 22.04 and 24.04.
 
 It needs an **X11 session**. Under Wayland, programs may not see the pointer outside their own windows, so the cat mostly stands still there and the window says so. Where the sign-in screen offers **Ubuntu on Xorg** (the gear), choose that.
 
@@ -67,9 +67,9 @@ Move fast or click to see their powers: lightning, fire, ice, earthquakes, shado
 
 ## A little person
 
-The Windows and Linux version also has **페비쵸비**, a chibi with a hat and long hair, and **Chibi** is a choice under Character, so you can make others with your own colours, hat size and hair length. It is unofficial fan work of a character from Wuthering Waves by Kuro Games, modelled here from scratch and not for sale.
+This fork also has **페비쵸비**, a chibi with a hat and long hair, and **Chibi** is a choice under Character, so you can make others with your own colours, hat size and hair length. It is unofficial fan work of a character from Wuthering Waves by Kuro Games, modelled here from scratch and not for sale.
 
-It uses the same joints and moves as the animals. What it adds: a colour for every bone, a flat bone for the brim, an ink line between pieces, and a face with hair (`Chibi.cs`, and `person()` in `cat.hlsl`).
+It uses the same joints and moves as the animals. What it adds: a colour for every bone, a flat bone for the brim, an ink line between pieces, and a face with hair (`chibi.rs`, and `person()` in the shader).
 
 ## Make your own
 
@@ -79,21 +79,29 @@ Change the colours, pattern, eyes, ears, tail and accessories, use any emoji or 
 
 ## Build it yourself
 
-`./build.sh` builds the app, zips it and installs it in `~/Applications`. It needs Xcode's command line tools and nothing else.
+The program is in `rust/` and needs a current [Rust](https://rustup.rs) (1.96 was used here).
+
+- Mac: `rust/mac.sh` makes the app and its zip in `rust/target/mac`.
+- Ubuntu: `rust/package.sh` makes the package in `rust/target/linux`.
+- Windows: `cargo build --release` in `rust/` makes `target/release/cat-cursor.exe`, with nothing else to install.
+
+GitHub builds and tests every change on Windows and on a Mac.
 
 | File | What's in it |
 |---|---|
-| `Pose.swift` | The moves |
-| `Clip.swift` | The moves cut into frames |
-| `Rig.swift` | The bones |
-| `Renderer.swift` | The GPU drawing |
-| `Follower.swift` | Reactions to the mouse |
-| `Style.swift` | The built-in characters |
-| `Screens.swift` | Playground, sprite sheet and mechanism |
-| `Powers.swift` | The superheroes' powers |
+| `pose.rs` | The moves |
+| `clip.rs` | The moves cut into frames |
+| `rig.rs`, `chibi.rs` | The bones |
+| `shader.rs`, `cat.hlsl` | The drawing, as the graphics card does it |
+| `gl.rs`, `d3d.rs`, `metal.rs` | One way to the graphics card for each system |
+| `linux.rs`, `windows.rs`, `mac.rs` | What else differs |
+| `follower.rs`, `overlay.rs` | Reactions to the mouse, and the cat above the other windows |
+| `style.rs` | The built-in characters |
+| `screens.rs`, `studio.rs` | The window |
+| `powers.rs` | The superheroes' powers |
 
-Windows and Linux share one program in `desktop/` (C#, .NET 10 and Avalonia). `desktop/package.sh` makes the Windows .exe, the Linux program and the Ubuntu package on any Linux machine with the .NET 10 SDK, and GitHub builds and tests every change on Windows. Its files have the same names as the Mac's; `Windows.cs` and `Linux.cs` hold what differs. `cat-cursor --bench` shows how long a picture takes on your graphics card.
+`cat-cursor --bench` shows how long a picture takes on your graphics card. `Sources/` and `build.sh` are the original Mac app in Swift, which `promo/` still uses to draw the video and pictures.
 
-On a Mac, your own styles are saved in `~/Library/Application Support/Cat Cursor/styles.json`. `CATCURSOR_DIR=$(mktemp -d) "build/Cat Cursor.app/Contents/MacOS/CatCursor" --logictest` runs the checks without moving your pointer, and `--uitest <folder>` instead of `--logictest` clicks through the window and saves pictures of it. The desktop version takes the same options, plus `--screentest <folder>`; the last two move the real pointer, so run them under `xvfb-run -a`. `promo/` draws the video and pictures, and `promo/sound.py` makes every sound and the music.
+On a Mac, your own styles are saved in `~/Library/Application Support/Cat Cursor/styles.json`. `CATCURSOR_DIR=$(mktemp -d) cat-cursor --logictest -` runs the checks without moving your pointer. `--screentest <folder>` tries the cat on the screen, and `--uitest <folder>` clicks through the window; both save pictures and move the real pointer, so on Linux run them under `xvfb-run -a`. `promo/sound.py` makes every sound and the music.
 
 Inspired by the "Cat cursor" concept by [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899). All code and drawings here were made from scratch. The window's font is [Figtree](https://github.com/erikdkennedy/figtree) (SIL Open Font License, see `Fonts/OFL.txt`).

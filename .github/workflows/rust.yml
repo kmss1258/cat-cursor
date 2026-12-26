@@ -37,13 +37,15 @@ jobs:
         if: always()
         with: { name: windows, path: "shots\nrust/target/release/cat-cursor.exe" }
   mac:
-    runs-on: macos-15
+    # The app is for both kinds of Mac.
+    strategy: { fail-fast: false, matrix: { on: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 40
     defaults: { run: { working-directory: rust } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\nrust/target", key: "mac-${{ hashFiles('rust/Cargo.lock') }}" }
+        with: { path: "~/.cargo/registry\nrust/target", key: "${{ matrix.on }}-${{ hashFiles('rust/Cargo.lock') }}" }
       - name: Build
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin; ./mac.sh; ls -l target/mac
       - name: Test
@@ -60,4 +62,4 @@ jobs:
           open "$a"; "$a/Contents/MacOS/CatCursor"; sleep 2; echo "copies after opening it three times: $(n)"; [ $(n) = 1 ] || exit 1; pkill -x CatCursor; sleep 2; [ $(n) = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: mac, path: "shots\nrust/target/mac/*.zip" }
+        with: { name: "${{ matrix.on }}", path: "shots\nrust/target/mac/*.zip" }
