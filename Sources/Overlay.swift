@@ -53,7 +53,7 @@ final class Overlay: NSObject {
     let follower = Follower()
     let live = Live()
     private let cat = CatView(frame: .zero)
-    private let win = overlayWindow(CGSize(width: 100, height: 100), level: 2001)
+    let win = overlayWindow(CGSize(width: 100, height: 100), level: 2001)
     private let dotWin = overlayWindow(CGSize(width: 96, height: 96), level: 2002)
     private let dot = CALayer(), glyph = CALayer()
     private var link: CADisplayLink?, before: CFTimeInterval = 0, slow: Double = 0, tick = 0
@@ -218,19 +218,20 @@ final class Yarn: NSObject {
     private(set) var behind = false
     var moving: Bool { win != nil && (grabbed || hypot(v.dx, v.dy) > 3) }
     var present: Bool { win != nil }
+    var windowNumber: Int { win?.windowNumber ?? 0 }
 
     private func appear(at p: CGPoint) {
         if win == nil {
-            let w = overlayWindow(CGSize(width: 64, height: 64), level: 2000); w.ignoresMouseEvents = false
+            let w = overlayWindow(CGSize(width: 64, height: 64), level: 2001); w.ignoresMouseEvents = false
             let y = YarnView(frame: CGRect(x: 0, y: 0, width: 64, height: 64)); y.owner = self
             w.contentView = y; win = w; view = y
         }
-        c = p; v = .zero; behind = false; win?.orderFrontRegardless(); place()
+        c = p; v = .zero; behind = false; win?.level = NSWindow.Level(2001); win?.orderFrontRegardless(); place()
     }
     /// Farther up the screen than the cat's feet is farther away, so the cat hides it. The two limits keep it from flickering.
     func sort(feet: CGPoint, k: CGFloat, cat: NSWindow) {
         guard let win else { return }
-        let b = (c.y - feet.y) / k > (behind ? 2 : 5); if b != behind { behind = b; win.order(b ? .below : .above, relativeTo: cat.windowNumber) }
+        let b = (c.y - feet.y) / k > (behind ? 2 : 5); if b != behind { behind = b; win.level = NSWindow.Level(b ? 2000 : 2001); if !b { win.order(.above, relativeTo: cat.windowNumber) } }
     }
     func toss(from p: CGPoint) { appear(at: p); v = CGVector(dx: .random(in: 380...620) * (Bool.random() ? 1 : -1), dy: .random(in: -300...300)) }
     /// Picked up from the playground: already in the hand.

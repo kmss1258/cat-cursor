@@ -142,7 +142,14 @@ enum SelfTest {
         }
         then(0.5) { click(635, 28) }; then(0.5) { click(650, 410) }; then(0.5) { shot("frames"); click(730, 28) }; then(0.4) { click(685, 804); click(360, 620) }; then(0.1) { click(271, 749) }; then(0.4) { click(413, 694); shot("bones"); click(540, 28) }
         then(0.6) { click(834, 87, drag: CGVector(dx: -600, dy: 120)) }; then(0.6) { click(234, 207); click(234, 207) }; then(0.4) { shot("desk"); click(650, 480) }
-        then(0) { check("yarn goes out to the desktop", live.yarn); watch.cancel(); m.enabled = false; print(ok ? "OK" : "NOT OK"); fflush(stdout); exit(ok ? 0 : 1) }
+        then(0) {
+            check("yarn goes out to the desktop", live.yarn)
+            func front() -> Int? { CATransaction.flush(); let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []; return l.compactMap { $0[kCGWindowNumber as String] as? Int }.first { $0 == o.windowNumber || $0 == o.yarn.windowNumber } }
+            let e = NSEvent.mouseLocation; o.yarn.toss(from: e)
+            o.yarn.sort(feet: CGPoint(x: e.x, y: e.y - 40), k: 1, cat: o.win); check("the cat hides yarn above it", front() == o.windowNumber)
+            o.yarn.sort(feet: CGPoint(x: e.x, y: e.y + 40), k: 1, cat: o.win); check("yarn below the cat is in front", front() == o.yarn.windowNumber)
+            watch.cancel(); m.enabled = false; print(ok ? "OK" : "NOT OK"); fflush(stdout); exit(ok ? 0 : 1)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { next() }
     }
 
