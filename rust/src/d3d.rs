@@ -3,14 +3,14 @@ use std::collections::HashMap;
 
 use tiny_skia::Pixmap;
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile}, ID3DBlob};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dxgi::{Common::*, *};
-use windows::core::{Interface, PCSTR, s};
+use windows::core::{Interface, s};
 
 use crate::rig::MOST;
-use crate::shader::{Area, HLSL, Shot, Vertex};
+use crate::shader::{Area, Shot, Vertex};
 
 pub type Fail = Box<dyn std::error::Error + Send + Sync>;
 /// Something with a window of its own.
@@ -24,17 +24,11 @@ pub struct Gpu { ctx: ID3D11DeviceContext, cat: (ID3D11VertexShader, ID3D11Pixel
     /// There is no graphics card: the processor does the drawing.
     pub soft: bool }
 
-const FLAT: &str = "cbuffer C0 : register(b0) { float2 size; }; Texture2D tex : register(t0); SamplerState near : register(s0); struct V { float4 at : SV_Position; float2 uv : TEXCOORD; float4 color : COLOR; };
-V vs(float2 at : POSITION, float2 uv : TEXCOORD, float4 color : COLOR) { V v; v.at = float4(at.x / size.x * 2 - 1, 1 - at.y / size.y * 2, 0, 1); v.uv = uv; v.color = color; return v; }
-float4 fs(V v) : SV_Target { return v.color * tex.Sample(near, v.uv); }";
+/// Made by build.rs, because Windows needs many seconds for the cat.
+macro_rules! shader { ($n:literal) => { include_bytes!(concat!(env!("OUT_DIR"), "/", $n)) as &[u8] } }
 
 /// Calls something that hands its result over through a pointer.
 fn make<T>(f: impl FnOnce(*mut Option<T>) -> windows::core::Result<()>) -> Result<T, Fail> { let mut o = None; f(&mut o)?; o.ok_or_else(|| "Direct3D gave nothing back".into()) }
-fn compile(src: &str, entry: PCSTR, kind: PCSTR) -> Result<ID3DBlob, Fail> {
-    let (mut code, mut errors) = (None, None); let r = unsafe { D3DCompile(src.as_ptr() as _, src.len(), None, None, None, entry, kind, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mut code, Some(&mut errors)) };
-    if let Err(e) = r { return Err(format!("the shader does not compile: {}", errors.map_or(e.to_string(), |b| String::from_utf8_lossy(bytes(&b)).into_owned())).into()); } code.ok_or_else(|| "the shader is empty".into())
-}
-fn bytes(b: &ID3DBlob) -> &[u8] { unsafe { std::slice::from_raw_parts(b.GetBufferPointer() as _, b.GetBufferSize()) } }
 
 impl Gpu {
     pub fn offscreen() -> Result<Gpu, Fail> {
@@ -42,16 +36,16 @@ impl Gpu {
             let start = |kind| -> windows::core::Result<(Option<ID3D11Device>, Option<ID3D11DeviceContext>)> { let (mut d, mut c) = (None, None); D3D11CreateDevice(None, kind, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, Some(&mut c))?; Ok((d, c)) };
             let (dev, ctx) = start(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| start(D3D_DRIVER_TYPE_WARP))?; let (dev, ctx) = (dev.ok_or("no Direct3D 11")?, ctx.ok_or("no Direct3D 11")?);
             let about = dev.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()?; let name = String::from_utf16_lossy(&about.Description); let soft = (about.VendorId, about.DeviceId) == (0x1414, 0x8C);       // Windows' own renderer
-            let shaders = |src: &str| -> Result<(ID3DBlob, ID3D11VertexShader, ID3D11PixelShader), Fail> { let (v, f) = (compile(src, s!("vs"), s!("vs_4_0"))?, compile(src, s!("fs"), s!("ps_4_0"))?); let (a, b) = (make(|o| dev.CreateVertexShader(bytes(&v), None, Some(o)))?, make(|o| dev.CreatePixelShader(bytes(&f), None, Some(o)))?); Ok((v, a, b)) };
-            let (_, cv, cf) = shaders(HLSL)?; let (code, v, f) = shaders(FLAT)?; let part = |name, format, at| D3D11_INPUT_ELEMENT_DESC { SemanticName: name, Format: format, AlignedByteOffset: at, InputSlotClass: D3D11_INPUT_PER_VERTEX_DATA, ..Default::default() };
-            let layout = make(|o| dev.CreateInputLayout(&[part(s!("POSITION"), DXGI_FORMAT_R32G32_FLOAT, 0), part(s!("TEXCOORD"), DXGI_FORMAT_R32G32_FLOAT, 8), part(s!("COLOR"), DXGI_FORMAT_R8G8B8A8_UNORM, 16)], bytes(&code), Some(o)))?;
+            let shaders = |v: &[u8], f: &[u8]| -> Result<(ID3D11VertexShader, ID3D11PixelShader), Fail> { Ok((make(|o| dev.CreateVertexShader(v, None, Some(o)))?, make(|o| dev.CreatePixelShader(f, None, Some(o)))?)) };
+            let (cat, (v, f)) = (shaders(shader!("cat.vs"), shader!("cat.fs"))?, shaders(shader!("flat.vs"), shader!("flat.fs"))?); let part = |name, format, at| D3D11_INPUT_ELEMENT_DESC { SemanticName: name, Format: format, AlignedByteOffset: at, InputSlotClass: D3D11_INPUT_PER_VERTEX_DATA, ..Default::default() };
+            let layout = make(|o| dev.CreateInputLayout(&[part(s!("POSITION"), DXGI_FORMAT_R32G32_FLOAT, 0), part(s!("TEXCOORD"), DXGI_FORMAT_R32G32_FLOAT, 8), part(s!("COLOR"), DXGI_FORMAT_R8G8B8A8_UNORM, 16)], shader!("flat.vs"), Some(o)))?;
             let block = |n: usize| make(|o| dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: n as u32, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(o)));
             let blend = make(|o| dev.CreateBlendState(&{ let mut b = D3D11_BLEND_DESC::default(); b.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC { BlendEnable: true.into(), SrcBlend: D3D11_BLEND_ONE, DestBlend: D3D11_BLEND_INV_SRC_ALPHA, BlendOp: D3D11_BLEND_OP_ADD, SrcBlendAlpha: D3D11_BLEND_ONE, DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA, BlendOpAlpha: D3D11_BLEND_OP_ADD, RenderTargetWriteMask: 15 }; b }, Some(o)))?;
             let raster = make(|o| dev.CreateRasterizerState(&D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, ScissorEnable: true.into(), DepthClipEnable: true.into(), ..Default::default() }, Some(o)))?;
             let near = make(|o| dev.CreateSamplerState(&D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU: D3D11_TEXTURE_ADDRESS_CLAMP, AddressV: D3D11_TEXTURE_ADDRESS_CLAMP, AddressW: D3D11_TEXTURE_ADDRESS_CLAMP, MaxLOD: f32::MAX, ComparisonFunc: D3D11_COMPARISON_NEVER, ..Default::default() }, Some(o)))?;
             let done = make(|o| dev.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(o)))?;
             ctx.OMSetBlendState(&blend, None, u32::MAX); ctx.RSSetState(&raster); ctx.PSSetSamplers(0, Some(&[Some(near)])); ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            Ok(Gpu { blocks: [Some(block(size_of::<crate::rig::Uniforms>())?), Some(block(MOST * size_of::<crate::rig::Prim>())?)], size: block(16)?, cat: (cv, cf), flat: (v, f, layout), corners: (None, 0), order: (None, 0), done, textures: HashMap::new(), to: None, w: 1, h: 1, ctx, dev, name: format!("Direct3D on {}", name.trim_end_matches('\0')), soft })
+            Ok(Gpu { blocks: [Some(block(size_of::<crate::rig::Uniforms>())?), Some(block(MOST * size_of::<crate::rig::Prim>())?)], size: block(16)?, cat, flat: (v, f, layout), corners: (None, 0), order: (None, 0), done, textures: HashMap::new(), to: None, w: 1, h: 1, ctx, dev, name: format!("Direct3D on {}", name.trim_end_matches('\0')), soft })
         }
     }
     pub fn surface(&self, window: &impl Window) -> Result<Surface, Fail> {

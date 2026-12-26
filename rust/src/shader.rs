@@ -2,6 +2,7 @@
 use crate::maths::*;
 use crate::rig::{Frame, MOST, Prim, Uniforms};
 
+#[cfg(not(windows))]
 pub const HLSL: &str = include_str!("cat.hlsl");
 /// The three languages are close enough that swapping some words does it. All leave smoothstep undefined when the edges run downwards, which HLSL's compiler happens to do right.
 #[cfg(not(windows))]
