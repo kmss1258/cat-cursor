@@ -35,6 +35,7 @@ static unsafe class X
     [DllImport(L)] public static extern int XMapWindow(IntPtr d, nint w);
     [DllImport(L)] public static extern int XUnmapWindow(IntPtr d, nint w);
     [DllImport(L)] public static extern int XRaiseWindow(IntPtr d, nint w);
+    [DllImport(L)] public static extern int XRestackWindows(IntPtr d, nint[] w, int n);
     [DllImport(L)] public static extern int XMoveWindow(IntPtr d, nint w, int x, int y);
     [DllImport(L)] public static extern int XMoveResizeWindow(IntPtr d, nint w, int x, int y, uint ww, uint h);
     [DllImport(L)] public static extern IntPtr XCreateGC(IntPtr d, nint w, nuint mask, IntPtr v);
@@ -143,6 +144,7 @@ sealed unsafe class LinuxDesktop : Desktop
         }
         public override void Show(bool on) { if (on) X.XMapWindow(o.d, w); else X.XUnmapWindow(o.d, w); }
         public override void Raise() { X.XRaiseWindow(o.d, w); if (o.dot != null && o.dot != this) X.XRaiseWindow(o.d, o.dot.w); }       // the dot stays above the cat, as a pointer would
+        public override void Under(Layer top) => X.XRestackWindows(o.d, new[] { ((LinuxLayer)top).w, w }, 2);
         public override void Dispose() { o.layers.Remove(w); X.XFreeGC(o.d, gc); X.XDestroyWindow(o.d, w); X.XFlush(o.d); base.Dispose(); }
     }
 

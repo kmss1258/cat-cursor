@@ -198,7 +198,7 @@ final class Overlay: NSObject {
         let showDot = model.showDot && model.hidePointer && !typingHidden
         dotWin.alphaValue = showDot ? 1 : 0
         dotWin.setFrameOrigin(CGPoint(x: m.p.x - 48, y: m.p.y - 48))
-        yarn.step(dt, pointer: m.p, held: m.left, catDrag: false)
+        yarn.step(dt, pointer: m.p, held: m.left, catDrag: false); yarn.sort(feet: follower.pos, k: q, cat: win)
         publish(m)
 
         // Napping costs next to nothing: drop the frame rate when little is happening.
@@ -215,6 +215,7 @@ final class Yarn: NSObject {
     private var win: NSWindow?, view: YarnView?
     private var c = CGPoint.zero, v = CGVector.zero, spin: CGFloat = 0, grabbed = false, lastP = CGPoint.zero
     private let r: CGFloat = 17
+    private(set) var behind = false
     var moving: Bool { win != nil && (grabbed || hypot(v.dx, v.dy) > 3) }
     var present: Bool { win != nil }
 
@@ -224,7 +225,12 @@ final class Yarn: NSObject {
             let y = YarnView(frame: CGRect(x: 0, y: 0, width: 64, height: 64)); y.owner = self
             w.contentView = y; win = w; view = y
         }
-        c = p; v = .zero; win?.orderFrontRegardless(); place()
+        c = p; v = .zero; behind = false; win?.orderFrontRegardless(); place()
+    }
+    /// Farther up the screen than the cat's feet is farther away, so the cat hides it. The two limits keep it from flickering.
+    func sort(feet: CGPoint, k: CGFloat, cat: NSWindow) {
+        guard let win else { return }
+        let b = (c.y - feet.y) / k > (behind ? 2 : 5); if b != behind { behind = b; win.order(b ? .below : .above, relativeTo: cat.windowNumber) }
     }
     func toss(from p: CGPoint) { appear(at: p); v = CGVector(dx: .random(in: 380...620) * (Bool.random() ? 1 : -1), dy: .random(in: -300...300)) }
     /// Picked up from the playground: already in the hand.

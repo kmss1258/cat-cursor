@@ -95,6 +95,11 @@ static partial class SelfTest
         Thread.Sleep(900); for (int i = 0; i < 6; i++) { hand.Type(); Thread.Sleep(80); } Thread.Sleep(400); Check("steps aside while typing", o.Hidden); for (int i = 1; i <= 5; i++) { hand.Move(at.x - i, at.y); Thread.Sleep(100); } Check("and comes back", !o.Hidden && hand.Dotted);
         o.TossYarn(); Thread.Sleep(500); Check("throws the yarn", o.HasYarn && o.failed == null); hand.Shot(Path.Combine(dir, "yarn.png")); o.ToggleYarn(); Thread.Sleep(300); Check("puts the yarn away", !o.HasYarn);
         hand.Move(200, 300); Thread.Sleep(300); o.TakeYarn(); hand.Press(1, true); Thread.Sleep(200); for (int i = 0; i < 20; i++) { hand.Move(200 + i * 10, 300); Thread.Sleep(15); } Thread.Sleep(100); var held = o.yarn.At; hand.Press(1, false); Check("the yarn can be carried", Math.Abs(held.x - 390) < 30 * S, held); o.ToggleYarn();
+        foreach (var (side, way) in new[] { ("up", -1), ("down", 1) })
+        {
+            hand.Move(600, 400 - way * 150); Thread.Sleep(900); o.TakeYarn(); hand.Press(1, true); Thread.Sleep(200); for (int i = 0; i < 40; i++) { hand.Move(600, 400 - way * 150 + way * i * 6); Thread.Sleep(15); }
+            Check(way < 0 ? "the cat hides the yarn on the way up" : "the yarn is in front on the way down", o.yarn.Behind == way < 0); hand.Shot(Path.Combine(dir, $"yarn-{side}.png")); hand.Press(1, false); Thread.Sleep(100); o.ToggleYarn(); Thread.Sleep(200);
+        }
         model.set.hidePointer = false; Thread.Sleep(900); hand.Move(500, 500); Thread.Sleep(900); hand.Shot(Path.Combine(dir, "arrow.png"));
         if (OperatingSystem.IsWindows()) Check("shows the arrow when asked", hand.Pointer() == arrow); model.set.hidePointer = true; Thread.Sleep(500);
 

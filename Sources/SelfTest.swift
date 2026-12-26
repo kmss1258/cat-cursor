@@ -34,6 +34,8 @@ enum SelfTest {
         f = fresh(); check("left click", run(0.1, f) { _, i in var m = at(500, 500); m.leftClicks = i == 2 ? 1 : 0; return m }.contains(.leftPaw))
         f = fresh(); check("right click", run(0.1, f) { _, i in var m = at(500, 500); m.rightClicks = i == 2 ? 1 : 0; return m }.contains(.rightPaw))
         f = fresh(); check("middle click", run(0.1, f) { _, i in var m = at(500, 500); m.otherClicks = i == 2 ? 1 : 0; return m }.contains(.bothPaws))
+        f = fresh(); let way = f.anim.heading; var turned = false; _ = run(0.6, f) { _, i in turned = turned || f.anim.spin != 0; var m = at(500, 500); m.otherClicks = i == 2 ? 1 : 0; return m }
+        check("both paws keep facing the same way", !turned && abs(wrapAngle(f.anim.heading - way)) < 0.01, "\(f.anim.heading)")
         f = fresh(); check("drag", run(0.5, f) { t, i in var m = at(500 + 100 * t, 500); m.left = true; m.leftClicks = i == 0 ? 1 : 0; return m }.contains(.drag))
         _ = run(1, f) { _, _ in at(550, 500) }; check("drag ends", f.anim.act == .idle, f.anim.act.rawValue)
         f = fresh(); check("scroll rolls", run(0.4, f) { _, _ in var m = at(500, 500); m.scroll = 4; return m }.contains(.roll))

@@ -54,6 +54,7 @@ sealed class Overlay
         using var trail = desk.Layer(); using var win = desk.Layer(); yarn = new Yarn(desk); follower = new Follower(); var powers = new Powers(); bool lit = false, blank = false;
         follower.jump(new P2(desk.x / S + 60, -desk.y / S + 30)); win.Canvas(8, 8).Clear(); win.Present(desk.x, desk.y, 0); win.Show(true);
         volume = desk.Volume; said = null; busyUntil = extraScroll = 0; desk.Forget(); var pointer = (Arrow)(-1); var clock = Stopwatch.StartNew();
+        void Stack() { yarn.Stack(win); if (lit) trail.Under(win); }
         try
         {
             while (run == me)
@@ -87,7 +88,7 @@ sealed class Overlay
                 // Asked again now and then, because the system reloads its pointers when the theme changes.
                 var want = script != null || !model.set.hidePointer || away ? Arrow.own : model.set.showDot && !typing ? Arrow.dot : Arrow.none;
                 if (want != pointer || raise > 2) desk.Point(pointer = want);
-                if (raise > 2) { raise = 0; if (lit) trail.Raise(); win.Raise(); }
+                if (raise > 2) { raise = 0; Stack(); }
 
                 Hidden = typing; scale = S; fade += ((typing || away ? 0 : 1) - fade) * (1 - Math.Exp(-10 * dt)); double alpha = fade * model.set.opacity;
                 bool heavy = false; double z = S * k * follower.shrink, x0 = follower.pos.x * S - Rig.OriginX * z, y0 = -follower.pos.y * S + Rig.OriginY * z;
@@ -107,12 +108,13 @@ sealed class Overlay
                     var box = Powers.Bounds(sparks); int tx = (int)Math.Floor(box.l * S), ty = (int)Math.Floor(-box.t * S);
                     int tw = Math.Min(4096, (int)((box.r - box.l) * S) / 128 * 128 + 256), th = Math.Min(4096, (int)((box.t - box.b) * S) / 128 * 128 + 256); var c = trail.Canvas(tw, th); c.Clear();
                     c.g.ResetMatrix(); c.g.Translate(-tx, -ty); c.g.Scale((float)S, -(float)S); Powers.Draw(c.g, sparks); trail.Present(tx, ty, alpha);
-                    if (!lit) { trail.Show(true); trail.Raise(); win.Raise(); }
+                    if (!lit) { trail.Show(true); lit = true; Stack(); }
                 }
                 else if (lit) trail.Show(false);
                 lit = show;
 
-                yarn.Step(dt, m.left, S); var news = (act, yarn.Present, loud?.v); if (news != told) { told = news; Doing = act; HasYarn = yarn.Present; Changed?.Invoke(); }
+                yarn.Step(dt, m.left, S); if (yarn.Sort((-yarn.At.y / S - follower.pos.y) / q)) Stack();
+                var news = (act, yarn.Present, loud?.v); if (news != told) { told = news; Doing = act; HasYarn = yarn.Present; Changed?.Invoke(); }
 
                 // Napping costs next to nothing: drop the frame rate when little is happening.
                 bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !yarn.Moving && !lit;
@@ -133,15 +135,19 @@ sealed class Yarn
     readonly Desktop desk; Layer win; double x, y, vx, vy, spin, lx, ly, S = 1; bool grabbed, gone;
     const double R = 17;
     public bool Present => win != null;
+    public bool Behind { get; private set; }
     public bool Moving => win != null && (grabbed || M.hypot(vx, vy) > 3);
     public (double x, double y) At => (x, y);
     public Yarn(Desktop d) { desk = d; }
 
     void Appear()
     {
-        S = desk.Scale; gone = false; win ??= desk.Layer(true); win.grab = Grab; win.putAway = () => gone = true;
+        S = desk.Scale; gone = Behind = false; win ??= desk.Layer(true); win.grab = Grab; win.putAway = () => gone = true;
         x = lx = desk.x; y = ly = desk.y; vx = vy = 0; Paint(); win.Show(true); win.Raise();
     }
+    /// Farther up the screen than the cat's feet is farther away, so the cat hides it. True when that changed; the two limits keep it from flickering.
+    public bool Sort(double up) { bool was = Behind; Behind = win != null && up > (was ? 2 : 5); return was != Behind; }
+    public void Stack(Layer cat) { if (win == null || Behind) { cat.Raise(); win?.Under(cat); } else { win.Raise(); cat.Under(win); } }
     void Grab() { grabbed = true; vx = vy = 0; }
     public void Toss() { Appear(); vx = M.random(380, 620) * (M.random(0, 1) < 0.5 ? 1 : -1) * S; vy = M.random(-300, 300) * S; }
     public void Take() { Appear(); Grab(); }

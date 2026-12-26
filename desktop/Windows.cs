@@ -110,6 +110,7 @@ sealed unsafe class WindowsDesktop : Desktop
         }
         public override void Show(bool on) => Native.ShowWindow(h, on ? 8 : 0);
         public override void Raise() => Native.SetWindowPos(h, -1, 0, 0, 0, 0, 0x413);
+        public override void Under(Layer top) => Native.SetWindowPos(h, ((WindowsLayer)top).h, 0, 0, 0, 0, 0x413);
         public override void Dispose() { Native.DestroyWindow(h); windows.TryRemove(h, out _); dib?.Dispose(); base.Dispose(); }
     }
 

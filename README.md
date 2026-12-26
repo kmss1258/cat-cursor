@@ -24,7 +24,7 @@ Open **cat-cursor.exe**. Windows 10 and 11 show a blue warning, because the app 
 
 ## Install on Ubuntu
 
-`sudo apt install ./cat-cursor_1.4.1_amd64.deb`, then open **Cat Cursor** from your programs. `sudo apt remove cat-cursor` takes it away again. Tested on 20.04, 22.04 and 24.04.
+`sudo apt install ./cat-cursor_1.4.2_amd64.deb`, then open **Cat Cursor** from your programs. `sudo apt remove cat-cursor` takes it away again. Tested on 20.04, 22.04 and 24.04.
 
 It needs an **X11 session**. Under Wayland, programs may not see the pointer outside their own windows, so the cat mostly stands still there and the window says so. Where the sign-in screen offers **Ubuntu on Xorg** (the gear), choose that.
 

@@ -169,7 +169,7 @@ sealed class Animator
             {
                 case Act.purr: return smooth(t / 2) * 2 * PI;
                 case Act.fall: return smooth(t / 0.8f) * 4 * PI;
-                case Act.leftPaw: case Act.rightPaw: case Act.bothPaws:     // shows its front while the paw is up
+                case Act.leftPaw: case Act.rightPaw:     // shows its front while the paw is up; with both paws it stays the way it was facing
                     return clamp(wrapAngle(-PI / 2 - heading), -0.7f, 0.7f) * smooth(t / 0.07f) * (1 - smooth((t - Acts.Hit + 0.03f) / 0.07f));
                 default: return 0;
             }

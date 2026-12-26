@@ -42,5 +42,6 @@ abstract class Layer : IDisposable
     public abstract void Present(int x, int y, double alpha);
     public abstract void Show(bool on);
     public abstract void Raise();                       // other always-on-top windows may have covered us
+    public abstract void Under(Layer top);              // right behind another one, in one go so nothing flashes
     public virtual void Dispose() { s?.Dispose(); s = null; }
 }

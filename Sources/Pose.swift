@@ -181,7 +181,7 @@ final class Animator {
         switch act {
         case .purr: return smooth(t / 2) * 2 * .pi
         case .fall: return smooth(t / 0.8) * 4 * .pi
-        case .leftPaw, .rightPaw, .bothPaws:      // shows its front while the paw is up
+        case .leftPaw, .rightPaw:      // shows its front while the paw is up; with both paws it stays the way it was facing
             return max(-0.7, min(0.7, wrapAngle(-.pi / 2 - heading))) * smooth(t / 0.07) * (1 - smooth((t - Act.hit + 0.03) / 0.07))
         default: return 0
         }
