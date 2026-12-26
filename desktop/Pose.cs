@@ -76,7 +76,7 @@ struct Pose
 struct Cel { public Act act; public float t, time, phase, rollAngle, wind; public Pose pose; }
 
 /// Turns "what the cat is doing" into a pose, blending smoothly between moves.
-sealed class Animator
+sealed partial class Animator
 {
     public Act act = Act.idle;
     public float t, time;
@@ -89,6 +89,7 @@ sealed class Animator
     public bool held;               // button still down: keep the paw on the ground
     public float rollAngle, rollSpeed = 5, loudness = 0.7f;
     public float wind;              // lifts a cape: 0 hangs, 1 flies straight back
+    public bool biped;              // stands on two legs: a chibi. Same joints, other poses; paws are hands and feet
     public bool lifelike = true;    // blinks and ear twitches at random moments
     float blinkAt = 2, twitchAt = 3;
     Act from = Act.idle;            // the move before this one
@@ -187,6 +188,7 @@ sealed class Animator
     Pose target() {
         var p = Pose.Rest;
         float breathe = sin(time * 2.4f);
+        if (biped) { p = person(); goto shared; }
         switch (act) {
         case Act.idle: case Act.purr: case Act.meow: case Act.leftPaw: case Act.rightPaw: case Act.bothPaws:
             p.head.z += breathe * 0.7f; p.chest.z += breathe * 0.4f;
@@ -253,11 +255,12 @@ sealed class Animator
         break; default: break;
         }
 
+        shared:
         // At rest, look towards the person at the screen, and keep the resting tail on the visible side.
         float look = wrapAngle(-PI / 2 - heading);
         switch (act) {
         case Act.sit: case Act.loading: case Act.sleep: case Act.lie: p.headYaw = max(-0.5f, min(0.5f, look)); p.tailSide *= viewSide; p.tailSideCurl *= viewSide;
-        break; case Act.idle: p.headYaw = max(-0.25f, min(0.25f, look));
+        break; case Act.idle: float far = biped ? 0.6f : 0.25f; p.headYaw = max(-far, min(far, look));
         break; default: break;
         }
         if (act == Act.idle || act == Act.walk || act == Act.run) {

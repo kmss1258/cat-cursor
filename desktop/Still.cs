@@ -12,7 +12,7 @@ static class Still
     /// Draws the character as it is right now. (ox, oy) is the canvas point at the bottom left corner of the picture.
     public static void Live(Surface to, Animator a, Style s, float scale, float ox = 0, float oy = 0, bool bones = false, float shadow = 1, Func<Pose, Pose> tweak = null)
     {
-        bool pic = s.animal == Animal.picture;
+        bool pic = s.animal == Animal.picture; a.biped = s.animal == Animal.chibi;
         var f = Rig.Build(tweak == null ? a.pose : tweak(a.pose), s, a.heading + a.spin, a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, shadow, a.wind);
         if (pic) to.Clear(); else Renderer.Shared.Draw(f, to, scale, ox, oy);
         if (!pic && !bones && !Effects.Active(a)) return;
@@ -21,13 +21,13 @@ static class Still
 
     public static SKImage Image(Style s, Act act = Act.idle, float t = 0, float heading = -2.3f, float scale = 2, SKRect? crop = null, float shadow = 1, bool bones = false, Func<Pose, Pose> tweak = null)
     {
-        var a = new Animator { heading = heading }; if (act == Act.walk) a.gait = 1.6f; else if (act == Act.run) a.gait = 2.6f;
+        var a = new Animator { heading = heading, biped = s.animal == Animal.chibi }; if (act == Act.walk) a.gait = 1.6f; else if (act == Act.run) a.gait = 2.6f;
         a.play(act); a.seek(t); return Paint(s, a, scale, crop ?? Whole, shadow, bones, tweak);
     }
     /// One frame of a move, just as the window plays it.
     public static SKImage Frame(Style s, Act act, int n, float scale)
     {
-        var a = new Animator { heading = act == Act.fall ? Clip.Flat : Clip.Facing, loudness = Clip.Quiet }; a.cel = Clip.Of(act, a.heading).At(n); return Paint(s, a, scale, Whole, 1, false, null);
+        var a = new Animator { heading = act == Act.fall ? Clip.Flat : Clip.Facing, loudness = Clip.Quiet }; a.cel = Clip.Of(act, a.heading, s.animal == Animal.chibi).At(n); return Paint(s, a, scale, Whole, 1, false, null);
     }
     static SKImage Paint(Style s, Animator a, float scale, SKRect r, float shadow, bool bones, Func<Pose, Pose> tweak)
     {
@@ -40,13 +40,13 @@ static class Still
     /// Just the head, for the icon in the corner of the screen.
     public static SKImage Head(Style s, int px)
     {
-        float side = s.animal == Animal.bunny ? 106 : 78; if (s.animal == Animal.picture) return Fit(Sticker.Image(s), px);
-        return Image(s, Act.sit, 0, -1.75f, px / side + 0.0001f, SKRect.Create(120 - side / 2, 92, side, side), 0, false, p => { p.headPitch = 0.3f; p.headRoll = 0.1f; p.eyeOpen = 1; p.earBack = 0; return p; });
+        bool chibi = s.animal == Animal.chibi; float side = chibi ? 92 : s.animal == Animal.bunny ? 106 : 78; if (s.animal == Animal.picture) return Fit(Sticker.Image(s), px);
+        return Image(s, Act.sit, 0, -1.75f, px / side + 0.0001f, SKRect.Create(120 - side / 2, chibi ? 66 : 92, side, side), 0, false, p => { p.headPitch = 0.3f; p.headRoll = 0.1f; p.eyeOpen = 1; p.earBack = 0; return p; });
     }
     /// The mark in the window's header: the cat lying down, so there is a head and a tail.
     public static SKImage Logo(Style s, int px)
     {
-        float side = s.animal == Animal.bunny ? 100 : 76; if (s.animal == Animal.picture) return Fit(Sticker.Image(s), px);
+        if (s.animal == Animal.chibi) return Head(s, px); float side = s.animal == Animal.bunny ? 100 : 76; if (s.animal == Animal.picture) return Fit(Sticker.Image(s), px);
         return Image(s, Act.lie, 2, -1.95f, px / side + 0.0001f, SKRect.Create(126 - side / 2, 49, side, side), 0);
     }
     static SKImage Fit(SKImage i, int px) { using var to = new Surface(px, px); using var p = Smooth(); to.g.DrawImage(i, new SKRect(0, 0, px, px), p); return to.Image(); }
@@ -59,8 +59,8 @@ static class Still
         using (var q = new SKPaint { Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, px), new[] { Style.Rgb("F3CB57"), Style.Rgb("DDA526") }, SKShaderTileMode.Clamp) }) to.g.DrawPaint(q);
         using var p = Smooth();
         if (s.animal == Animal.picture) { r.Inflate(-w * 0.11f, -w * 0.11f); to.g.DrawImage(Sticker.Image(s), r, p); return to.Image(); }
-        float side = s.animal == Animal.bunny ? 132 : 95;
-        using (var i = Image(s, Act.sit, 0, -1.85f, px / side + 0.0001f, SKRect.Create(120 - side / 2, 80, side, side), 0, false, x => { x.headRoll = 0.1f; x.headPitch = 0.3f; x.tailSide = 0; x.tailUp = 0; x.eyeOpen = 1; x.earBack = 0; return x; })) to.g.DrawImage(i, r, p);
+        bool chibi = s.animal == Animal.chibi; float side = chibi ? 104 : s.animal == Animal.bunny ? 132 : 95;
+        using (var i = Image(s, Act.sit, 0, -1.85f, px / side + 0.0001f, SKRect.Create(120 - side / 2, chibi ? 58 : 80, side, side), 0, false, x => { x.headRoll = 0.1f; x.headPitch = 0.3f; x.tailSide = 0; x.tailUp = 0; x.eyeOpen = 1; x.earBack = 0; return x; })) to.g.DrawImage(i, r, p);
         return to.Image();
     }
 
@@ -77,17 +77,17 @@ static class Still
     }
 
     /// The same contact sheet as the Mac app's --sheet, so the two can be compared side by side.
-    public static void Sheet(string path)
+    public static void Sheet(string path, string id = null, float zoom = 1)
     {
         var acts = new (Act a, float[] t)[] { (Act.idle, new[] { 0, 0.6f, 1.2f, 1.7f }), (Act.walk, new[] { 0, 0.15f, 0.3f, 0.45f }), (Act.run, new[] { 0, 0.1f, 0.2f, 0.3f }), (Act.sit, new[] { 0, 0.8f, 1.6f, 2.4f }), (Act.loading, new[] { 0, 0.4f, 0.9f, 1.3f }), (Act.sleep, new[] { 0.6f, 1.5f, 2.4f, 3.3f }),
             (Act.leftPaw, new[] { 0.03f, 0.12f, 0.2f, 0.4f }), (Act.rightPaw, new[] { 0.03f, 0.12f, 0.2f, 0.4f }), (Act.bothPaws, new[] { 0.03f, 0.12f, 0.2f, 0.4f }), (Act.fall, new[] { 0.2f, 0.5f, 1.4f, 2.4f }), (Act.purr, new[] { 0.2f, 0.7f, 1.0f, 1.5f }), (Act.stretch, new[] { 0.1f, 0.3f, 0.6f, 1.0f }),
             (Act.meow, new[] { 0.08f, 0.3f, 0.6f, 1.0f }), (Act.roll, new[] { 0, 0.3f, 0.7f, 1.0f }), (Act.drag, new[] { 0, 0.2f, 0.4f, 0.6f }), (Act.wake, new[] { 0.05f, 0.3f, 0.5f, 0.8f }) };
-        const int cw = 200, chh = 184; var B = Style.Builtins; int rows = 10 + (B.Length + 7) / 8;
+        int cw = (int)(200 * zoom), chh = (int)(184 * zoom); var B = Style.Builtins.ToArray(); if (B.FirstOrDefault(s => s.id == id) is Style first) B[0] = B[1] = first; int rows = 10 + (B.Length + 7) / 8;
         using var sheet = new Surface(cw * 8, chh * rows); using var p = Smooth(); sheet.g.Clear(Style.Rgb("E8E8E8"));
         void Put(SKImage i, int col, int row) { using (i) sheet.g.DrawImage(i, SKRect.Create(col * cw, row * chh, cw, chh), p); }
-        for (int n = 0; n < acts.Length; n++) for (int k = 0; k < 4; k++) Put(Image(B[0], acts[n].a, acts[n].t[k], scale: 1, bones: n == 0 && k == 3), n % 2 * 4 + k, n / 2);
-        for (int k = 0; k < 8; k++) { Put(Image(B[0], Act.walk, 0.2f, k * M.PI / 4, 1), k, 8); Put(Image(B[1], Act.walk, 0.2f, k * M.PI / 4, 1), k, 9); }
-        for (int k = 0; k < B.Length; k++) Put(Image(B[k], new[] { Act.idle, Act.sit, Act.run }[k / 9 % 3], scale: 1), k % 8, 10 + k / 8);
+        for (int n = 0; n < acts.Length; n++) for (int k = 0; k < 4; k++) Put(Image(B[0], acts[n].a, acts[n].t[k], scale: zoom, bones: n == 0 && k == 3), n % 2 * 4 + k, n / 2);
+        for (int k = 0; k < 8; k++) { Put(Image(B[0], Act.walk, 0.2f, k * M.PI / 4, zoom), k, 8); Put(Image(B[1], Act.walk, 0.2f, k * M.PI / 4, zoom), k, 9); }
+        for (int k = 0; k < B.Length; k++) Put(Image(B[k], new[] { Act.idle, Act.sit, Act.run }[k / 9 % 3], scale: zoom), k % 8, 10 + k / 8);
         using var o = sheet.Image(); Save(o, path);
     }
 

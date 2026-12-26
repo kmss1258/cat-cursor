@@ -9,7 +9,8 @@ struct Prim             // one rounded bone, already projected to the screen
     public V4 a, b;     // x, y, depth, radius
     public V4 sh;       // shadow end points on the ground
     public V4 up;       // "back of the cat" direction in view space, w = blend softness
-    public V4 info;     // part, t0, t1, which ear (1 or -1)
+    public V4 info;     // part, t0, t1, which ear (1 or -1); for a chibi, how it is painted
+    public V4 tint;     // chibi only: its own colour, and the piece it belongs to. Pieces get an ink line between them
 }
 [StructLayout(LayoutKind.Sequential)]
 struct Uniforms
@@ -19,7 +20,7 @@ struct Uniforms
     public V4 p2;       // mouth, spinner (-1 = none), nose, eye size
     public V4 p3;       // shadow alpha, pupil size, animal, unused
 }
-enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
+enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, disc }
 
 sealed class RigFrame
 {
@@ -30,14 +31,14 @@ sealed class RigFrame
 }
 
 /// Canvas: 240 x 220 units, ground point of the cat at (120, 58), y up.
-sealed class Rig
+sealed partial class Rig
 {
     public const float CanvasW = 240, CanvasH = 220, OriginX = 120, OriginY = 58;
     const float camS = 0.42f, camC = 0.9075f;       // camera looks down about 25 degrees
     public static V2 ProjectGround(float x, float y) => new V2(x, y * camS);
 
     readonly RigFrame o = new RigFrame();
-    readonly Pose pose; readonly float ch, sh, cx, sx, cy, sy; readonly bool rolling; readonly float wind;
+    readonly Pose pose; readonly float ch, sh, cx, sx, cy, sy; readonly bool rolling; readonly float wind; float pivot = 23;
     V3 F, L, U; float hs;
 
     Rig(Pose p, float heading, float wind)
@@ -48,7 +49,6 @@ sealed class Rig
     V3 Rot(V3 v) { if (!rolling) return v; var a = new V3(v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy); return new V3(a.x, a.y * cx - a.z * sx, a.y * sx + a.z * cx); }
     V3 World(V3 q)
     {
-        const float pivot = 23;
         q.z -= pivot; q = Rot(q); q.z += pivot;
         q.x *= 1 - pose.squash * 0.5f; q.y *= 1 - pose.squash * 0.5f; q.z = q.z * (1 + pose.squash) + pose.lift;
         return new V3(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z);
@@ -73,7 +73,7 @@ sealed class Rig
         o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
     }
 
-    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1, float wind = 0) => new Rig(pose, heading, wind).Run(s, eyes, spinner, time, shadow);
+    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1, float wind = 0) { var r = new Rig(pose, heading, wind); return s.animal == Animal.chibi ? r.Chibi(s, eyes, spinner, time, shadow) : r.Run(s, eyes, spinner, time, shadow); }
 
     RigFrame Run(Style s, EyeMode eyes, float spinner, float time, float shadow)
     {

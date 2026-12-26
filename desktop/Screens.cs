@@ -56,7 +56,7 @@ sealed class Player
     public int Moment => (int)(at * Clip.Fine + 0.001);
     void Set(int n) { if (n == frame) return; frame = n; Moved?.Invoke(); }
     public void Show(int n) { playing = false; int c = now.Frames(); at = (n % c + c) % c; Set((int)at); }
-    public void Tick(double dt) { int c = now.Frames(); if (playing) { at = (at + dt * speed * c / now.Seconds()) % c; Set((int)at); } anim.heading = heading; anim.cel = Clip.Of(now, heading).At(at); }
+    public void Tick(double dt) { int c = now.Frames(); if (playing) { at = (at + dt * speed * c / now.Seconds()) % c; Set((int)at); } anim.heading = heading; anim.cel = Clip.Of(now, heading, anim.biped).At(at); }
 }
 sealed class Reel : LiveView
 {

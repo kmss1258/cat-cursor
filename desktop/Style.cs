@@ -6,7 +6,7 @@ using System.Text.Json;
 using SkiaSharp;
 
 // Member names match the Mac app's styles.json, so styles can be shared between the two.
-enum Animal { cat, fox, bunny, bear, dog, picture }
+enum Animal { cat, fox, bunny, bear, dog, picture, chibi }
 enum Pattern { solid, tabby, tuxedo, patches, points, spots, suit, hood }
 enum Accessory { none, collar, bow, santa, cape }
 enum Power { none, lightning, fire, ice, quake, shadow, stars }
@@ -30,11 +30,11 @@ sealed class Style
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
     public Power hero = Power.none;
 
-    public static readonly string[] AnimalLabels = { "Cat", "Fox", "Bunny", "Bear", "Dog", "Picture / emoji" };
+    public static readonly string[] AnimalLabels = { "Cat", "Fox", "Bunny", "Bear", "Dog", "Picture / emoji", "Chibi" };
     public static readonly string[] PatternLabels = { "Solid", "Tabby stripes", "Tuxedo", "Patches", "Dark points", "Spots", "Hero suit and mask", "Hero suit and hood" };
     public static readonly string[] AccessoryLabels = { "None", "Collar and bell", "Bow", "Santa hat", "Cape" };
     public static readonly string[] PowerLabels = { "None", "Lightning", "Fire", "Ice", "Earthquake", "Shadow", "Stardust" };
-    public static string Word(Animal a) => new[] { "MEOW!", "YIP!", "SQUEAK!", "ROAR!", "WOOF!", "HEY!" }[(int)a];
+    public static string Word(Animal a) => new[] { "MEOW!", "YIP!", "SQUEAK!", "ROAR!", "WOOF!", "HEY!", "HI!" }[(int)a];
 
     public static readonly Style[] Builtins = {
         new Style { id = "midnight" },
@@ -58,6 +58,8 @@ sealed class Style
         new Style { id = "puppy", name = "Puppy", animal = Animal.dog, pattern = Pattern.patches, fur = "FFF4E2", fur2 = "A86A3D", eye = "2A1B12", pupil = "1B110B", pupilSize = 0.9f, outline = "CDB79C", inner = "A86A3D", nose = true, accessory = Accessory.collar, accessoryColor = "3E8EDE", word = "WOOF!" },
         new Style { id = "santa", name = "Santa Paws", accessory = Accessory.santa },
         new Style { id = "frog", name = "Emoji", animal = Animal.picture, word = "RIBBIT!" },
+        // A chibi reads the colours its own way: fur = hair, fur2 = dress, inner = skin, accessoryColor = sash; ears = hat size, tail = hair length.
+        new Style { id = "fibi", name = "페비쵸비", animal = Animal.chibi, fur = "F7DB8E", fur2 = "FFFFFF", eye = "A98BE6", pupil = "3A2360", inner = "FFE6D8", accent = "F3B93F", accessoryColor = "2E8AD6", word = "페비쵸비!" },
         new Style { id = "voltpaw", name = "Voltpaw", animal = Animal.cat, pattern = Pattern.hood, fur = "FFD9A0", fur2 = "4B2A9B", eye = "FFFFFF", pupil = "1B1036", pupilSize = 0.72f, inner = "FFC83D", nose = true, accent = "27C4F5", accessory = Accessory.cape, accessoryColor = "FFC21F", word = "ZAP!", hero = Power.lightning },
         new Style { id = "emberfox", name = "Emberfox", animal = Animal.fox, pattern = Pattern.suit, fur = "E2642B", fur2 = "2C2A33", eye = "FFFFFF", pupil = "1A0E0A", pupilSize = 0.75f, eyeSize = 0.95f, inner = "3A2019", nose = true, accent = "FF7A1A", accessory = Accessory.cape, accessoryColor = "E8352B", ears = 1.05f, tail = 1.05f, fluff = 2.6f, word = "FWOOSH!", hero = Power.fire },
         new Style { id = "frostbun", name = "Frostbun", animal = Animal.bunny, pattern = Pattern.suit, fur = "FFFFFF", fur2 = "3D8FD1", eye = "FFFFFF", pupil = "123A5E", pupilSize = 0.78f, outline = "D3E6F2", inner = "A9DCF5", nose = true, accent = "5BC4F0", accessory = Accessory.cape, accessoryColor = "BFEAFB", word = "BRRR!", hero = Power.ice },

@@ -28,7 +28,7 @@ static class Program
         if (After("--guard") is string pid) return Guard(int.Parse(pid));
         try
         {
-            if (After("--sheet") is string sheet) { Still.Sheet(sheet); return 0; }
+            if (After("--sheet") is string sheet) { Still.Sheet(sheet, After("--style"), After("--zoom") is string z ? float.Parse(z, System.Globalization.CultureInfo.InvariantCulture) : 1); return 0; }
             if (After("--heroes") is string heroes) { Still.Heroes(heroes); return 0; }
             if (After("--icon") is string icon) { if (icon.EndsWith(".ico")) Still.Ico(Style.Builtins[0], icon); else Still.Save(Still.AppIcon(Style.Builtins[0], 256), icon); return 0; }
             if (Store.Own == null && args.Any(a => a.EndsWith("test"))) throw new InvalidOperationException("The tests need CATCURSOR_DIR, so they cannot touch your own settings and styles");

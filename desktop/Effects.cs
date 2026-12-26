@@ -103,7 +103,10 @@ static class Effects
         using (var p = Pen(Grey(0.04, al), w)) g.DrawOval(r, p);
         if (r.Width > 30) using (var p = Pen(Grey(0.04, al), w * 0.55f)) { r.Inflate(0.6f, -1); r.Offset(1.1f, -0.8f); g.DrawOval(r, p); }
     }
-    static SKPath Outline(string s, float size) { using var p = new SKPaint { Typeface = Bubble, TextSize = size, FakeBoldText = !Bubble.IsBold }; return p.GetTextPath(s, 0, 0); }
+    static SKPath Outline(string s, float size)
+    {
+        var face = s.All(c => Bubble.ContainsGlyph(c)) ? Bubble : SKFontManager.Default.MatchCharacter(null, SKFontStyle.Bold, null, s.First(c => !Bubble.ContainsGlyph(c))) ?? Bubble; using var p = new SKPaint { Typeface = face, TextSize = size, FakeBoldText = !face.IsBold }; return p.GetTextPath(s, 0, 0);
+    }
     static float Width(string s, float size) { using var p = Outline(s, size); return p.TightBounds.Width; }
     static void Text(SKCanvas g, string s, float x, float y, float size, SKColor c, SKColor? halo, float tilt)
     {

@@ -80,10 +80,12 @@ static partial class SelfTest
     {
         Check("every move is on the reel", Reels.Reel.Distinct().Count() == Enum.GetValues<Act>().Length - 1 && !Reels.Reel.Contains(Act.drag));
         float Apart(Pose a, Pose b) => new[] { (a.head - b.head).Length, (a.hip - b.hip).Length, (a.fl - b.fl).Length, (a.hr - b.hr).Length, M.abs(a.tailUp - b.tailUp) * 20, M.abs(a.squash - b.squash) * 50 }.Max();
-        foreach (var a in Enum.GetValues<Act>())
+        var chibi = Style.Builtins.First(s => s.animal == Animal.chibi);
+        foreach (bool two in new[] { false, true }) foreach (var a in Enum.GetValues<Act>())
         {
-            var c = Clip.Of(a, Clip.Facing).cels; Check(a.Label() + " clip", c.Length == a.Frames() * Clip.Fine + 1 && c.All(x => x.act == a && x.pose.head.Length < 95));
-            if (a.Loops()) Check(a.Label() + " loops without a jump", Apart(c[0].pose, c[^1].pose) < 0.5f, Apart(c[0].pose, c[^1].pose));
+            string who = two ? "chibi: " : ""; var c = Clip.Of(a, Clip.Facing, two).cels; Check(who + a.Label() + " clip", c.Length == a.Frames() * Clip.Fine + 1 && c.All(x => x.act == a && x.pose.head.Length < 95));
+            if (two) { int most = c.Max(x => Rig.Build(x.pose, chibi, 0, EyeMode.open, -1, x.time, 1, x.wind).prims.Count); Check(who + a.Label() + " fits the shader", most is > 30 and <= 100, most + " bones"); }
+            if (a.Loops()) Check(who + a.Label() + " loops without a jump", Apart(c[0].pose, c[^1].pose) < 0.5f, Apart(c[0].pose, c[^1].pose));
         }
         var d = new Desk(); d.Duplicate(d.docs[0]); d.Duplicate(d.docs[0]); Check("files can be duplicated", d.docs.Select(x => x.name).SequenceEqual(new[] { "meow.txt", "meow copy.txt", "meow copy 2.txt" }), string.Join(", ", d.docs.Select(x => x.name)));
         d.Open(d.docs[0]); d.Open(d.docs[0]); d.Open(d.docs[0], true); Check("one window per file and kind", d.panes.Count == 2); d.Trash(d.docs[0]); Check("trash closes its windows", d.panes.Count == 0 && d.docs.Count == 2);

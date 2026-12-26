@@ -1,5 +1,5 @@
 // The Mac shader, in HLSL. Renderer.cs rewrites it into GLSL for Linux, so keep to what both understand.
-struct Prim { float4 a, b, sh, up, info; };
+struct Prim { float4 a, b, sh, up, info, tint; };
 struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, lineC, inner, acc, p1, p2, p3; };
 cbuffer C0 : register(b0) { U u; };
 cbuffer C1 : register(b1) { Prim pr[100]; };
@@ -20,9 +20,101 @@ float smin(float a, float b, float k) { if (k < .01) return min(a, b); float h =
 float cover(float d, float aa) { return clamp(.5 - d / aa, 0.0, 1.0); }
 // How far outside the box around a bone a point is. Cheaper than the distance, and never more than it.
 float outside(float2 p, float2 a, float2 b, float r) { float2 d = max(min(a, b) - p, p - max(a, b)); return max(d.x, d.y) - r; }
+// Distance to an ellipse: a few steps towards the nearest point, by way of the circle that fits the curve there.
+float ellipse(float2 p, float a, float b) {
+    p = abs(p); float2 t = float2(.7071, .7071);
+    [unroll] for (int i = 0; i < 4; i++) { float2 e = float2((a * a - b * b) * t.x * t.x * t.x / a, (b * b - a * a) * t.y * t.y * t.y / b), q = p - e; t = clamp((q * length(float2(a, b) * t - e) / max(length(q), 1e-4) + e) / float2(a, b), 0.0, 1.0); t = t / max(length(t), 1e-4); }
+    return length(p - float2(a, b) * t) * (length(p / float2(a, b)) < 1 ? -1.0 : 1.0);
+}
+// Distance to one bone, and there: how far along it (t), its depth (z) and which way it faces (n). A disc (part 13) is flat and faces `up`.
+float shape(Prim q, float2 p, out float t, out float z, out float3 n) {
+    if (int(q.info.x) == 13) {
+        float2 v = p - q.a.xy, ax = normalize(q.up.xy + float2(1e-4, 0)); float flatness = max(abs(q.up.z), .07), front = q.up.z < 0 ? -1.0 : 1.0;
+        float2 e = float2(dot(v, float2(-ax.y, ax.x)), dot(v, ax) / flatness); float le = max(length(e), 1e-3);
+        t = le / q.a.w; float tip = q.a.w * length(q.up.xy); z = q.a.z + 1 + clamp(-dot(v, q.up.xy) / (flatness * front), -tip, tip); n = q.up.xyz * front;
+        return ellipse(float2(e.x, e.y * flatness), q.a.w, q.a.w * flatness) - 1.3;
+    }
+    float2 ba = q.b.xy - q.a.xy; t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
+    float r = lerp(q.a.w, q.b.w, t); float2 off = p - lerp(q.a.xy, q.b.xy, t); float h = sqrt(max(r * r - dot(off, off), 0.0)); z = lerp(q.a.z, q.b.z, t) + h; n = float3(off, h) / r;
+    return cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
+}
+float line2(float2 p, float2 a, float2 b) { float2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0.0, 1.0)); }
+
+// The little person. Every bone has its own colour, and there is an ink line wherever one piece lies in front of another.
+float4 person(float2 at) {
+    float s = u.view.x, aa = 1.3 / s; float2 p = float2(at.x, u.view.y - at.y) / s; int count = int(u.view.z);
+    float D = 1e3, S = 1e3, contact = 1e3, best = -1e4, nearest = 1e3, T = 0; float3 N = float3(0, 0, 1); int win = 0;
+    [loop] for (int i = 0; i < count; i++) {
+        Prim q = pr[i]; float r0 = max(q.a.w, q.b.w); float2 gy = float2(1, 2.1); bool disc = int(q.info.x) == 13;
+        [branch] if (!disc && outside(p * gy, q.sh.xy * gy, q.sh.zw * gy, r0) < 20) { float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85); S = smin(S, ds, 6); if (int(q.info.x) == 7) contact = min(contact, ds); }
+        [branch] if (outside(p, q.a.xy, q.b.xy, r0) < 20) {
+            float t, z; float3 n; float d = shape(q, p, t, z, n); D = smin(D, d, disc ? 0.0 : q.up.w);
+            if (d < 0 ? z > best : (best < -9e3 && d < nearest)) { win = i; T = t; N = n; if (d < 0) best = z; }
+            nearest = min(nearest, d);
+        }
+    }
+    Prim w = pr[win]; int part = int(w.info.x), paint = int(w.info.w); float along = lerp(w.info.y, w.info.z, T); float3 ink = u.lineC.rgb, col = w.tint.rgb;
+    float ia = 1e3;
+    [loop] for (int j = 0; j < count; j++) {
+        Prim q = pr[j];
+        [branch] if (q.tint.w != w.tint.w && outside(p, q.a.xy, q.b.xy, max(q.a.w, q.b.w)) < 3) { float t, z; float3 n; float d = shape(q, p, t, z, n); if (d > 0 && z + 2 > best) ia = min(ia, d); }
+    }
+    float3 navy = float3(.13, .20, .42);
+    if (part == 13) { if (w.up.z < 0) col *= float3(.91, .90, .96); col = lerp(col, col * .9, smoothstep(.90, .93, T) * (1 - smoothstep(.95, .97, T))); }
+    else if (part != 2 && part != 9) col *= lerp(float3(.87, .84, .90), float3(1, 1, 1), smoothstep(-.75, .1, N.y + N.x * -.25));            // soft shade below
+    if (paint == 1 && part == 5) { float k = (along - .50) * 5.2; col = along < .44 ? u.inner.rgb : lerp(col, ink, step(.62, frac(k)) * step(0.0, k)); }
+    if (paint == 2) col = lerp(col, navy, smoothstep(.80, .82, along) * (1 - smoothstep(.89, .91, along)));
+    if (paint == 3) {                                                          // crown: a ribbon under a scalloped edge
+        float3 c = w.up.xyz, sx = normalize(cross(c, float3(0, 0, 1)) + float3(1e-4, 0, 0)), sy = cross(sx, c); float h = dot(N, c), a = atan2(dot(N, sx), dot(N, sy));
+        float edge = h - .42 - .07 * abs(sin(a * 5)); col = lerp(col, u.acc.rgb * .55, cover(edge * 17, aa)); col = lerp(col, ink, cover(abs(edge * 17) - .45, aa));
+    }
+    if (paint == 4) col *= lerp(float3(1, 1, 1), float3(.91, .82, .74), smoothstep(0.0, .5, u.headF.z));   // the inside of the hair, behind the body
+    if (part == 2) {
+        float R = u.headC.w, fa = aa / R; float2 hq = (p - u.headC.xy) / R; float hh = 1 - dot(hq, hq); float3 hv = float3(hq, sqrt(max(hh, 0.0)));
+        float f = dot(hv, u.headF.xyz), l = dot(hv, u.headL.xyz), v = dot(hv, u.headU.xyz); float3 hair = u.fur.rgb, dark = hair * float3(.80, .66, .50);
+        col = lerp(hair * float3(.93, .88, .84), hair, smoothstep(-.8, .2, v));
+        if (hh > 0 && f > -.1) {
+            float fringe = .20 - .30 * l * l - .05 * abs(sin(l * 9 + .6));      // where the hair ends
+            float face = max(max(v - fringe, abs(l) - .83 + .12 * max(0.0, -v - .4)), .12 - f), se = fa * 1.2;
+            float3 skin = lerp(u.inner.rgb, float3(1, .62, .60), .55 * smoothstep(.24, .02, length(float2(abs(l) - .64, (v + .50) * 1.25))));
+            skin = lerp(skin, skin * float3(.95, .84, .82), smoothstep(-.14, 0.0, v - fringe));
+            col = lerp(col, dark, cover(min(line2(float2(l, v), float2(-.38, .13), float2(-.30, .50)), min(line2(float2(l, v), float2(-.02, .17), float2(.02, .46)), line2(float2(l, v), float2(.33, .13), float2(.29, .42)))) - .012, se));
+            col = lerp(col, skin, cover(face, se)); col = lerp(col, dark * .8, cover(abs(face) - .018, se));
+            float2 c = float2(l - .52, v - .40); c = float2(c.x * .94 + c.y * .34, c.y * .94 - c.x * .34);    // the clip in the hair
+            float clip = min(max(abs(c.x) - .045, abs(c.y) - .15), max(abs(c.x) - .13, abs(c.y + .01) - .045)); col = lerp(col, ink, cover(clip - .035, se)); col = lerp(col, u.acc.rgb, cover(clip, se));
+
+            if (face < 0) {
+                float es = u.p2.w; float2 e = float2((abs(l) - .43) / (.24 * es), (v + .25) / (.29 * es)); float side = l > 0 ? 1.0 : -1.0, fw = max(fa / (.24 * es) / max(.35, abs(f)), .02); int mode = int(u.p1.z); float open = u.p1.w; if (mode == 0 && open < .25) mode = 2;
+                if (mode == 0) {
+                    float2 g = float2(e.x, e.y / lerp(.35, 1.0, open)); float r = length(g);
+                    col = lerp(col, ink, cover(max(r - 1.16, -g.y + .05), fw)); col = lerp(col, ink, cover(line2(g, float2(.85, .62), float2(1.38, .92)) - .12, fw));      // lashes
+                    col = lerp(col, u.pupil.rgb, cover(r - 1, fw));
+                    float3 iris = lerp(lerp(u.eye.rgb, float3(1, 1, 1), .28), u.eye.rgb * float3(.62, .52, .70), smoothstep(-.55, .45, g.y)); col = lerp(col, iris, cover(r - .86, fw));
+                    col = lerp(col, u.pupil.rgb, cover(length((g - float2(0, .12)) / float2(.8, 1)) - u.p3.y * .62, fw) * .85);
+                    float2 k = float2(g.x * side, g.y); col = lerp(col, float3(1, 1, 1), cover(length((k - float2(-.16, .48)) / float2(1.35, 1)) - .27, fw)); col = lerp(col, float3(1, 1, 1), .85 * cover(length(k - float2(.32, -.42)) - .14, fw));
+                } else if (mode == 3) {
+                    float r = length(e), a = atan2(e.y, e.x) / 6.28318 * side; col = lerp(col, ink, cover(r - 1, fw) * smoothstep(.35, .6, abs(frac(r * 2.1 - a - u.view.w * 1.5) - .5) * 2));
+                } else {
+                    float sg = mode == 1 ? 1 : -1; float2 g = float2(e.x, e.y * sg + .45); col = lerp(col, ink, cover(max(abs(length(g) - .95) - .13, -(g.y - .2)), fw));
+                }
+                float2 m = float2(l, v + .60); float k2 = u.p2.x;
+                if (k2 > .03) { float mth = max(length(m / float2(.15, .20 * k2)) - 1, (m.y - .09 * k2) / .15) * .15; col = lerp(col, ink, cover(mth - .02, fa)); col = lerp(col, float3(.72, .20, .26), cover(mth, fa)); col = lerp(col, float3(.97, .56, .58), cover(max(mth, (length((m + float2(0, .15 * k2)) / float2(.10, .09)) - 1) * .09), fa)); }
+                else col = lerp(col, float3(.72, .28, .30), cover(max(abs(length(m - float2(0, .055)) - .07) - .013, m.y - .02), fa * 1.1));
+            }
+            if (u.p2.y >= 0) {                                                  // the loading spinner sits on the fringe
+                float2 g = float2(l, v - .42); float a = atan2(g.x, g.y) / 6.28318, cell = floor(a * 8 + .5), ca = cell / 8 * 6.28318, on = frac(cell / 8 - u.p2.y);
+                col = lerp(col, ink, cover(length(g - float2(sin(ca), cos(ca)) * .155) - .036, fa * 1.2) * lerp(.15, 1.0, on * on));
+            }
+        }
+    }
+    col = lerp(col, ink, max(cover(ia - .75, aa) * .92, cover(-D - 1.1, aa)));
+    float inside = cover(D, aa), ow = u.p1.y, rim = cover(D - ow, aa), shadow = u.p3.x * (.85 * smoothstep(9.0, -12.0, S) + .75 * smoothstep(8.0, -5.0, contact)), halo = .10 * smoothstep(ow + 3.5, ow, D);
+    float4 c = float4(0, 0, 0, max(shadow, halo)); c = c * (1 - rim) + float4(u.outline.rgb, 1) * rim; return c * (1 - inside) + float4(col, 1) * inside;
+}
 float hash(float2 p) { return frac(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
 
 float4 shade(float2 at) {
+    [branch] if (u.p3.z == 6) return person(at);
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
     int n = int(u.view.z);

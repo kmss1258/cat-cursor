@@ -140,10 +140,19 @@ sealed class StyleForm : Form
         }
         else
         {
+            if (s.animal == Animal.chibi)
+            {
+                Title("Colours"); Colour("Hair", x => x.fur, (x, v) => x.fur = v); Colour("Dress", x => x.fur2, (x, v) => x.fur2 = v); Colour("Sash", x => x.accessoryColor, (x, v) => x.accessoryColor = v); Colour("Skin", x => x.inner, (x, v) => x.inner = v); Colour("Eyes", x => x.eye, (x, v) => x.eye = v); Colour("Pupils", x => x.pupil, (x, v) => x.pupil = v);
+                Title("Shape"); Size("Eye size", 0.6, 1.4, x => x.eyeSize, (x, v) => x.eyeSize = v); Size("Body", 0.8, 1.35, x => x.chub, (x, v) => x.chub = v); Size("Head", 0.8, 1.25, x => x.head, (x, v) => x.head = v); Size("Hat", 0.5, 1.5, x => x.ears, (x, v) => x.ears = v); Size("Hair length", 0.4, 1.3, x => x.tail, (x, v) => x.tail = v);
+                Title("Extras"); Choose("Power", Style.PowerLabels, () => (int)model.Current.hero, i => model.Edit(x => x.hero = (Power)i));
+            }
+            else
+            {
             Title("Coat"); Choose("Pattern", Style.PatternLabels, () => (int)model.Current.pattern, i => model.Edit(x => x.pattern = (Pattern)i)); Colour("Main colour", x => x.fur, (x, v) => x.fur = v); if (s.pattern != Pattern.solid || s.animal == Animal.bear) Colour("Second colour", x => x.fur2, (x, v) => x.fur2 = v); Colour("Inside of ears", x => x.inner, (x, v) => x.inner = v);
             Title("Face"); Colour("Eyes", x => x.eye, (x, v) => x.eye = v); Colour("Pupils", x => x.pupil, (x, v) => x.pupil = v); Size("Eye size", 0.6, 1.4, x => x.eyeSize, (x, v) => x.eyeSize = v); Size("Pupil size", 0.3, 0.95, x => x.pupilSize, (x, v) => x.pupilSize = v); if (s.animal is Animal.cat or Animal.bunny or Animal.bear) Check("Nose", () => model.Current.nose, v => model.Edit(x => x.nose = v));
             Title("Shape"); Size("Body", 0.8, 1.35, x => x.chub, (x, v) => x.chub = v); Size("Head", 0.8, 1.25, x => x.head, (x, v) => x.head = v); Size("Ears", 0.5, 1.5, x => x.ears, (x, v) => x.ears = v); Size("Tail", 0.4, 1.3, x => x.tail, (x, v) => x.tail = v); if (s.animal != Animal.bunny && s.animal != Animal.bear) Size("Tail fluff", 0.8, 3, x => x.fluff, (x, v) => x.fluff = v);
             Title("Extras"); Choose("Wearing", Style.AccessoryLabels, () => (int)model.Current.accessory, i => model.Edit(x => x.accessory = (Accessory)i)); if (s.accessory != Accessory.none || s.pattern >= Pattern.suit) Colour("Its colour", x => x.accessoryColor, (x, v) => x.accessoryColor = v); Choose("Power", Style.PowerLabels, () => (int)model.Current.hero, i => model.Edit(x => x.hero = (Power)i));
+            }
         }
         Title("Sticker"); Colour("Edge colour", x => x.outline, (x, v) => x.outline = v); Size("Edge width", 0, 2, x => x.outlineWidth, (x, v) => x.outlineWidth = v); Write("Says", () => model.Current.word, v => model.Edit(x => x.word = v), 10); Colour(s.hero == Power.none ? "Hearts and stars" : "Power colour", x => x.accent, (x, v) => x.accent = v);
     }

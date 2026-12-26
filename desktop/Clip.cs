@@ -31,22 +31,22 @@ sealed class Clip
     public const float Quiet = 0.2f;                // a small speech bubble
     public const int Fine = 4;                      // stored moments per shown frame, for smooth slow motion
     public readonly Cel[] cels;                     // the last one is where the next round begins
-    static readonly Dictionary<(Act, int), Clip> cache = new();
+    static readonly Dictionary<(Act, int, bool), Clip> cache = new();
 
-    public static Clip Of(Act a, float heading)
+    public static Clip Of(Act a, float heading, bool biped = false)
     {
         lock (cache)
         {
-            var key = (a, (int)Math.Round(heading * 100)); if (cache.TryGetValue(key, out var c)) return c;
+            var key = (a, (int)Math.Round(heading * 100), biped); if (cache.TryGetValue(key, out var c)) return c;
             if (cache.Count > 200) cache.Clear();
-            return cache[key] = new Clip(a, heading);
+            return cache[key] = new Clip(a, heading, biped);
         }
     }
     public Cel At(double frame) => cels[Math.Clamp((int)(frame * Fine + 0.001), 0, cels.Length - 1)];
 
-    Clip(Act act, float heading)
+    Clip(Act act, float heading, bool biped)
     {
-        var a = new Animator { lifelike = false, heading = heading }; int n = act.Frames() * Fine; float h = act.Seconds() / n;
+        var a = new Animator { lifelike = false, heading = heading, biped = biped }; int n = act.Frames() * Fine; float h = act.Seconds() / n;
         void Settle(float secs) { for (int i = 0; i < (int)(secs * 120); i++) a.step(1 / 120f); }
         if (act == Act.wake) a.play(Act.sleep);
         Settle(2);

@@ -24,7 +24,7 @@ Open **cat-cursor.exe**. Windows 10 and 11 show a blue warning, because the app 
 
 ## Install on Ubuntu
 
-`sudo apt install ./cat-cursor_1.4.2_amd64.deb`, then open **Cat Cursor** from your programs. `sudo apt remove cat-cursor` takes it away again. Tested on 20.04, 22.04 and 24.04.
+`sudo apt install ./cat-cursor_1.5.0_amd64.deb`, then open **Cat Cursor** from your programs. `sudo apt remove cat-cursor` takes it away again. Tested on 20.04, 22.04 and 24.04.
 
 It needs an **X11 session**. Under Wayland, programs may not see the pointer outside their own windows, so the cat mostly stands still there and the window says so. Where the sign-in screen offers **Ubuntu on Xorg** (the gear), choose that.
 
@@ -64,6 +64,12 @@ This fork adds Snow, Russian Blue, Persian, Bengal, Scottish Fold, Moo, Mackerel
 Move fast or click to see their powers: lightning, fire, ice, earthquakes, shadow smoke and stars. They're at the end of the **Styles** row. You can also give a cape, a hero suit or a power to your own characters.
 
 [Watch them in action](https://www.youtube.com/shorts/15-0VEQwVsY)
+
+## A little person
+
+The Windows and Linux version also has **페비쵸비**, a chibi with a hat and long hair, and **Chibi** is a choice under Character, so you can make others with your own colours, hat size and hair length. It is unofficial fan work of a character from Wuthering Waves by Kuro Games, modelled here from scratch and not for sale.
+
+It uses the same joints and moves as the animals. What it adds: a colour for every bone, a flat bone for the brim, an ink line between pieces, and a face with hair (`Chibi.cs`, and `person()` in `cat.hlsl`).
 
 ## Make your own
 
