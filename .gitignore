@@ -1,8 +1,5 @@
 build/
 .DS_Store
 docs/*.mp4
-desktop/bin/
-desktop/obj/
-desktop/out/
 releases/
 rust/target/
