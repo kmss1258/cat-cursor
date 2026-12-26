@@ -50,7 +50,7 @@ jobs:
         run: |
           bad=0; s=$PWD/../shots; mkdir -p $s; e="target/mac/Cat Cursor.app/Contents/MacOS/CatCursor"
           for t in "logictest $s/logic.txt" "sheet $s/sheet.png" "heroes $s/heroes.png" "screentest $s" "uitest $s"; do
-            set -- $t; export CATCURSOR_DIR=$PWD/../settings/$1; perl -e 'alarm 200; exec @ARGV' "$e" --$1 $2 2>$s/$1-errors.txt >/dev/null; r=$?; if [ $r != 0 ]; then echo "$1 returned $r"; bad=1; fi
+            set -- $t; export CATCURSOR_DIR=$PWD/../settings/$1; perl -e 'alarm 200; exec @ARGV' "$e" --$1 $2 2>$s/$1-errors.txt >/dev/null || { echo "$1 returned $?"; bad=1; }
           done
           CATCURSOR_DIR=$PWD/../settings/bench "$e" --bench > $s/bench.txt; cat $s/*.txt; find ../settings -name errors.txt -exec cat {} +; exit $bad
       - name: Start it for real, then again, then end it

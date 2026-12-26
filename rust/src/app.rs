@@ -118,8 +118,8 @@ impl Win {
     pub fn side(&mut self, n: usize) { if let Page::Studio(s) = &mut self.page { s.side = n; } }
     /// Draw again in this many seconds, but never more often than the screen can show it.
     fn ask(&mut self, secs: f64) { let t = (Instant::now() + Duration::from_secs_f64(secs.clamp(0.0, 3600.0))).max(self.last + self.gap); self.next = Some(self.next.map_or(t, |n| n.min(t))); }
-    /// The point of the design on the real screen.
-    pub fn spot(&self, x: f32, y: f32) -> (i32, i32) { let (z, p) = (self.window.inner_size(), self.window.inner_position().unwrap_or_default()); let k = z.width.min(z.height) as f32 / SIDE; (p.x + (z.width as f32 / 2.0 + (x - SIDE / 2.0) * k) as i32, p.y + (z.height as f32 / 2.0 + (y - SIDE / 2.0) * k) as i32) }
+    /// The point of the design on the real screen, in the half points of `mac.rs` on a Mac.
+    pub fn spot(&self, x: f32, y: f32) -> (i32, i32) { let (z, p) = (self.window.inner_size(), self.window.inner_position().unwrap_or_default()); let k = z.width.min(z.height) as f32 / SIDE; let m = if cfg!(target_os = "macos") { 2.0 / self.window.scale_factor() as f32 } else { 1.0 }; (((p.x as f32 + z.width as f32 / 2.0 + (x - SIDE / 2.0) * k) * m) as i32, ((p.y as f32 + z.height as f32 / 2.0 + (y - SIDE / 2.0) * k) * m) as i32) }
 
     /// True when the window wants to close.
     fn draw(&mut self, model: &mut Model, link: &Link, door: &Door, tab: &mut usize) -> Result<bool, Fail> {
@@ -131,7 +131,7 @@ impl Win {
         let out = self.ctx.run_ui(input, |ui| {
             close |= ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::W)); let zero = ui.ctx().content_rect().center() - vec2(SIDE / 2.0, SIDE / 2.0); let mut b = Board { ui, art, zero }; let mut here = Here { model, link, desk, door };
             match page { Page::Play(p) => p.show(&mut b, &mut here), Page::Sprites(one) => screens::sprites(&mut b, &here, one), Page::Mech(m) => m.show(&mut b, &mut here), Page::Studio(s) => s.show(&mut b, &mut here) }
-            let style = here.model.current().clone(); let px = (30.0 * b.ui.pixels_per_point()).ceil(); let left = if cfg!(target_os = "macos") { 64.0 } else { 0.0 }; let r = b.rect(35.0 + left, 28.5, 30.0, 30.0); b.picture(r, Place::Logo, &style, px); b.text(58.0 + left, 28.5, 0.0, "Cat cursor", 16.5, 700, BLACK);
+            let style = here.model.current().clone(); let px = (30.0 * b.ui.pixels_per_point()).ceil(); let left = if cfg!(target_os = "macos") { 82.0 / zoom - 20.0 } else { 0.0 }; let r = b.rect(35.0 + left, 28.5, 30.0, 30.0); b.picture(r, Place::Logo, &style, px); b.text(58.0 + left, 28.5, 0.0, "Cat cursor", 16.5, 700, BLACK);
             go = b.tabs(867.0, 28.5, 1.0, &["Playground", "Sprite sheet", "Mechanism", "Customize"], &ui::TAB, self.tab); if cfg!(target_os = "linux") && std::env::var_os("XDG_SESSION_TYPE").is_some_and(|s| s == "wayland") { wayland(&b); }
         });
         self.moving = self.art.pace.is_finite(); self.state.handle_platform_output(&self.window, out.platform_output); let mut delta = out.textures_delta; let id = |t: TextureId| match t { TextureId::Managed(n) => n * 2, TextureId::User(n) => ui::card(n) };
