@@ -35,7 +35,7 @@ pub struct App { pub model: Model, pub cat: Cat, pub win: Option<Win>, pub tab: 
 
 impl App {
     pub fn run(tab: usize, hidden: bool, test: Option<String>) -> Result<(), Fail> {
-        let mut b = EventLoop::<Say>::with_user_event(); #[cfg(target_os = "macos")] os::shape(&mut b); let el = b.build()?; let door = el.create_proxy(); let model = Model::new(); let tell = |s: fn() -> Say| { let d = door.clone(); move || _ = d.send_event(s()) };
+        let mut b = EventLoop::<Say>::with_user_event(); #[cfg(target_os = "macos")] os::shape(&mut b); let el = b.build()?; el.listen_device_events(winit::event_loop::DeviceEvents::Never); let door = el.create_proxy(); let model = Model::new(); let tell = |s: fn() -> Say| { let d = door.clone(); move || _ = d.send_event(s()) };
         let cat = Cat::new(Link { now: model.shared(), wishes: Default::default(), seen: NOBODY.into(), test: Default::default(), changed: Box::new(tell(|| Say::Look)) });
         os::hotkey(tell(|| Say::Flip)); if test.is_none() { crate::again::listen(tell(|| Say::Open(None)), tell(|| Say::Quit)); }
         let mut app = App { model, cat, win: None, tab, door, tray: None, menu: Menu::default(), icon: None, on: false, hidden, test }; el.run_app(&mut app)?; Ok(())
@@ -66,7 +66,9 @@ impl App {
     fn hear(&mut self, el: &ActiveEventLoop, s: Say) {
         match s {
             Say::Look => {} Say::Open(t) => { if let Some(t) = t { self.tab = t; } self.open(el); }
-            Say::Flip => { self.model.set.enabled = !self.model.set.enabled; self.model.touch(); } Say::Quit => el.exit(), Say::Style(id) => self.model.select(&id), Say::Yarn => self.cat.link.wish(Wish::ToggleYarn),
+            Say::Flip => { self.model.set.enabled = !self.model.set.enabled; self.model.touch(); } Say::Quit => el.exit(),
+            Say::Style(id) => { self.model.select(&id); self.menu = Menu::default(); }       // a menu may tick or untick by itself, so it is made anew
+            Say::Yarn => self.cat.link.wish(Wish::ToggleYarn),
             Say::Sounds => { self.model.set.sounds = !self.model.set.sounds; self.model.touch(); self.model.sound(Act::Meow); }
             Say::Pick => { let d = self.door.clone(); os::pick(move |p| _ = d.send_event(Say::Picture(p))); } Say::Picture(p) => if let Err(e) = self.model.use_picture(&p) { crate::tell(e); },
             Say::Ask(f) => f(self),

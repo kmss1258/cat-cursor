@@ -50,4 +50,34 @@ mod own {
         pub fn menu(&mut self, m: &Menu) { let m = m.clone(); self.0.update(|c| c.menu = m); }
     }
 }
+#[cfg(not(target_os = "linux"))]
+mod own {
+    use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
+    use tray_icon::menu::{CheckMenuItem, IsMenuItem, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use super::*;
+    const ALL: [Do; 6] = [Do::Flip, Do::Yarn, Do::Sounds, Do::Open, Do::Customize, Do::Quit];
+    pub struct Tray(TrayIcon);
+    impl Tray {
+        pub fn new(door: Door) -> Result<Tray, Fail> {
+            let d = door.clone(); MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| { let id = &e.id().0; _ = match id.strip_prefix("style ") { Some(s) => d.send_event(Say::Style(s.into())), None => ALL.iter().find(|a| format!("{a:?}") == *id).map_or(Ok(()), |a| d.send_event(a.say())) }; })));
+            // On a Mac a click always opens the menu.
+            if cfg!(windows) { TrayIconEvent::set_event_handler(Some(move |e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { _ = door.send_event(Say::Open(None)); })); }
+            Ok(Tray(TrayIconBuilder::new().with_tooltip("Cat Cursor").with_menu_on_left_click(cfg!(target_os = "macos")).build()?))
+        }
+        pub fn icon(&mut self, p: &Pixmap) { _ = self.0.set_icon(Icon::from_rgba(plain(p), p.width(), p.height()).ok()); }
+        pub fn menu(&mut self, m: &Menu) {
+            let all = tray_icon::menu::Menu::new(); let id = |d: Do| format!("{d:?}"); let clean = |s: &str| s.replace('&', "&&");
+            for l in m.lines() {
+                let i: Box<dyn IsMenuItem> = match l {
+                    Line::Item(t, d, on) => Box::new(MenuItem::with_id(id(d), t, on, (d == Do::Flip).then(|| Accelerator::new(Modifiers::CONTROL | Modifiers::ALT | if cfg!(windows) { Modifiers::SHIFT } else { Modifiers::META }, Code::KeyC)))),
+                    Line::Check(t, d, on) => Box::new(CheckMenuItem::with_id(id(d), t, true, on, None)), Line::Gap => Box::new(PredefinedMenuItem::separator()),
+                    Line::Styles => { let s = Submenu::new("Style", true); for (id, name) in &m.styles { _ = s.append(&CheckMenuItem::with_id(format!("style {id}"), clean(name), true, *id == m.chosen, None)); } Box::new(s) }
+                };
+                _ = all.append(&*i);
+            }
+            self.0.set_menu(Some(Box::new(all)));
+        }
+    }
+}
 pub use own::Tray;

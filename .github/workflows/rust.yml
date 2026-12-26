@@ -1,0 +1,38 @@
+name: Rust test
+on:
+  push:
+    branches: [dev]
+    paths: ['rust/**', 'Sounds/**', '.github/workflows/rust.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: rust, shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nrust/target", key: "windows-${{ hashFiles('rust/Cargo.lock') }}" }
+      - name: Build
+        run: cargo build --release --locked; Get-ChildItem target/release/*.exe | Format-Table Name, Length
+      - name: Test
+        run: |
+          $bad = 0; $s = (New-Item ../shots -ItemType Directory -Force).FullName; $e = 'target/release/cat-cursor.exe'
+          foreach ($t in @('--logictest', "$s\logic.txt"), @('--sheet', "$s\sheet.png"), @('--heroes', "$s\heroes.png"), @('--screentest', $s), @('--uitest', $s)) {
+            $env:CATCURSOR_DIR = "$pwd\..\settings\$($t[0].Trim('-'))"; $p = Start-Process $e -ArgumentList $t[0], "`"$($t[1])`"" -PassThru -RedirectStandardError "$s\$($t[0].Trim('-'))-errors.txt"; $null = $p.Handle
+            if (!$p.WaitForExit(200000)) { "$($t[0]) hung"; $p.Kill(); $bad = 1 } elseif ($p.ExitCode) { "$($t[0]) returned $($p.ExitCode)"; $bad = 1 }
+          }
+          $env:CATCURSOR_DIR = "$pwd\..\settings\bench"; Start-Process $e -ArgumentList '--bench' -RedirectStandardOutput "$s\bench.txt" -Wait
+          Get-ChildItem $s -Filter *.txt | Get-Content; Get-ChildItem ../settings -Recurse -Filter errors.txt | Get-Content; exit $bad
+      - name: Start it for real, then kill it
+        run: |
+          $env:CATCURSOR_DIR = "$pwd\..\settings\real"; $e = (Resolve-Path target/release/cat-cursor.exe).Path; $p = Start-Process $e -PassThru; Start-Sleep 8
+          if ($p.HasExited) { "It closed by itself"; Get-Content ../settings/real/errors.txt; exit 1 }
+          "running, memory {0:N0} MB, processor {1:N1} s in 8 s" -f ($p.WorkingSet64 / 1MB), $p.TotalProcessorTime.TotalSeconds
+          Start-Process $e -Wait; "copies after opening it twice: " + @(Get-Process cat-cursor).Count
+          $p.Kill(); Start-Sleep 3; $left = @(Get-Process cat-cursor -ErrorAction SilentlyContinue).Count; "copies after it was killed: $left"; if ($left) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows, path: "shots\nrust/target/release/cat-cursor.exe" }
