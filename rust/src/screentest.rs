@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use std::thread::{ThreadId, sleep};
-use std::time::{Duration, Instant};
+use std::time::Instant;
+#[cfg(not(target_os = "macos"))] use std::{thread::{ThreadId, sleep}, time::Duration};
 
 use crate::follower::Mouse;
 use crate::maths::*;
@@ -18,7 +18,7 @@ type Seen = Arc<Mutex<HashSet<Act>>>;
 fn cat(m: &Model, test: Test) -> Cat { Cat::new(Link { now: m.shared(), wishes: Default::default(), seen: NOBODY.into(), test: Some(test).into(), changed: Box::new(|| {}) }) }
 
 pub fn screen(dir: &str) -> i32 {
-    let dir = Path::new(dir); std::fs::create_dir_all(dir).unwrap(); let mut l = Log::new(); let hand = Hands::new(); let shot = |n: &str| _ = hand.screen().save_png(dir.join(n)); hand.go(hand.w / 2, hand.h / 2); let (cx, cy) = (hand.w as f64 / 2.0, -hand.h as f64 / 2.0);
+    let dir = Path::new(dir); std::fs::create_dir_all(dir).unwrap(); let mut l = Log::new(); let hand = Hands::new(); let shot = |n: &str| _ = hand.screen().save_png(dir.join(n)); hand.go(hand.w / 2, hand.h / 2); let k = if cfg!(target_os = "macos") { 2.0 } else { 1.0 }; let (cx, cy) = (hand.w as f64 / 2.0 / k, -hand.h as f64 / 2.0 / k);
     let seen: Seen = Default::default(); let frames = Arc::new(AtomicU32::new(0)); let over = Arc::new(AtomicBool::new(false)); let errors = crate::model::folder().join("errors.txt"); let failed = || std::fs::read_to_string(&errors).unwrap_or_default();
     let mut model = Model::new(); model.set.sounds = false; model.select("voltpaw");
     let (s, end) = (seen.clone(), over.clone()); let script = Box::new(move |t: f64| {
@@ -45,7 +45,7 @@ pub fn screen(dir: &str) -> i32 {
         hand.go(600, 400 - way * 150); c.pause(0.9); c.link.wish(Wish::TakeYarn); hand.press(1, true); c.pause(0.2); for i in 0..40 { hand.go(600, 400 - way * 150 + way * i * 6); c.pause(0.015); }
         l.check(if way < 0 { "the cat hides the yarn on the way up" } else { "the yarn is in front on the way down" }, c.link.seen().behind == (way < 0), ""); shot(&format!("yarn-{side}.png")); hand.press(1, false); c.pause(0.1); c.link.wish(Wish::ToggleYarn); c.pause(0.2);
     }
-    model.set.hide_pointer = false; model.touch(); c.pause(0.9); hand.go(500, 500); c.pause(0.9); shot("arrow.png"); if cfg!(windows) { l.check("shows the arrow when asked", hand.pointer() == arrow, ""); } model.set.hide_pointer = true; model.touch(); c.pause(0.5); c.stop();
+    model.set.hide_pointer = false; model.touch(); c.pause(0.9); hand.go(500, 500); c.pause(0.9); shot("arrow.png"); if !cfg!(target_os = "linux") { l.check("shows the arrow when asked", hand.pointer() == arrow, ""); } model.set.hide_pointer = true; model.touch(); c.pause(0.5); c.stop();
 
     // Turned off and on while the graphics driver hangs: the old cat must be gone before the new one draws.
     #[cfg(not(target_os = "macos"))] {
@@ -55,8 +55,8 @@ pub fn screen(dir: &str) -> i32 {
     }
 
     // What it costs, resting and running
-    let mut c = cat(&model, eyes()); c.start(); c.pause(0.5); let mut cost = |secs: f64, go: bool| { let (t, was) = (Instant::now(), os::cpu_time()); while t.elapsed().as_secs_f64() < secs { if go { let a = t.elapsed().as_secs_f64() * 3.0; hand.go((cx + 300.0 * a.cos()) as i32, (-cy + 160.0 * a.sin()) as i32); } c.pause(0.016); } (os::cpu_time() - was) / t.elapsed().as_secs_f64() * 100.0 };
+    let mut c = cat(&model, eyes()); c.start(); c.pause(0.5); let mut cost = |secs: f64, go: bool| { let (t, was) = (Instant::now(), os::cpu_time()); while t.elapsed().as_secs_f64() < secs { if go { let a = t.elapsed().as_secs_f64() * 3.0; hand.go(((cx + 300.0 * a.cos()) * k) as i32, ((-cy + 160.0 * a.sin()) * k) as i32); } c.pause(0.016); } (os::cpu_time() - was) / t.elapsed().as_secs_f64() * 100.0 };
     let run = cost(4.0, true); cost(2.0, false); let rest = cost(4.0, false); l.check("costs little", rest < 100.0, format!("running {run:.1}% of one core, resting {rest:.1}%, memory {} MB", os::memory())); c.stop(); c.pause(0.2);
-    if cfg!(windows) { l.check("gives the arrow back", hand.pointer() == arrow, ""); } l.check("no errors", failed().is_empty(), failed());
+    if !cfg!(target_os = "linux") { l.check("gives the arrow back", hand.pointer() == arrow, ""); } l.check("no errors", failed().is_empty(), failed());
     print!("{}", l.text); l.end(&dir.join("screen.txt").to_string_lossy())
 }

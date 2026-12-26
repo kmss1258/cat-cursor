@@ -30,7 +30,7 @@ impl From<accesskit_winit::Event> for Say { fn from(e: accesskit_winit::Event) -
 pub type Door = EventLoopProxy<Say>;
 
 enum Page { Play(Play), Sprites(Option<Act>), Mech(Mech), Studio(Box<Studio>) }
-pub struct Win { surface: Surface, gpu: Gpu, state: egui_winit::State, pub ctx: Context, letters: Letters, art: Art, page: Page, tab: usize, pub desk: Desk, icon: Option<Arc<Style>>, zoom: f32, last: Instant, next: Option<Instant>, gap: Duration, moving: bool, pub window: Window }     // the drawing has to go before the window
+pub struct Win { surface: Surface, gpu: Gpu, state: egui_winit::State, pub ctx: Context, letters: Letters, art: Art, page: Page, tab: usize, pub desk: Desk, icon: Option<Arc<Style>>, zoom: f32, last: Instant, next: Option<Instant>, gap: Duration, moving: bool, covered: bool, pub window: Window }     // the drawing has to go before the window
 pub struct App { pub model: Model, pub cat: Cat, pub win: Option<Win>, pub tab: usize, door: Door, tray: Option<Tray>, menu: Menu, icon: Option<Arc<Style>>, on: bool, hidden: bool, test: Option<String> }
 
 impl App {
@@ -52,7 +52,7 @@ impl App {
             }
             if menu != self.menu { t.menu(&menu); self.menu = menu; }
         }
-        if let Some(w) = &mut self.win { if old(&w.icon) { let p = still::app_icon(&mut w.gpu, &style, 128); w.window.set_window_icon(Icon::from_rgba(plain(&p), 128, 128).ok()); w.icon = Some(style); } }
+        if let Some(w) = &mut self.win { if old(&w.icon) { #[cfg(target_os = "macos")] os::dock(&still::app_icon(&mut w.gpu, &style, 512)); let p = still::app_icon(&mut w.gpu, &style, 128); w.window.set_window_icon(Icon::from_rgba(plain(&p), 128, 128).ok()); w.icon = Some(style); } }
     }
     pub fn open(&mut self, el: &ActiveEventLoop) {
         if self.win.is_none() { match Win::new(el, &self.door, self.tab) { Ok(w) => self.win = Some(w), Err(e) => { crate::note(&*e); crate::tell(format!("The window could not be opened: {e}")); return; } } self.sync(); self.draw(el); }
@@ -60,8 +60,9 @@ impl App {
     }
     pub fn close(&mut self) { if self.win.take().is_some() { Clip::forget(); self.model.save(); os::tidy(); } }
     fn draw(&mut self, el: &ActiveEventLoop) {
-        let Some(w) = &mut self.win else { return }; if w.window.is_minimized() == Some(true) { w.next = None; return; }
-        match w.draw(&mut self.model, &self.cat.link, &self.door, &mut self.tab) { Ok(true) => self.close(), Ok(false) => {} Err(e) => { crate::note(&*e); self.close(); crate::tell(format!("The window had to close: {e}")); } } _ = el; self.sync();
+        let Some(w) = &mut self.win else { return }; if w.covered || w.window.is_minimized() == Some(true) { w.next = None; return; }
+        let mut go = || w.draw(&mut self.model, &self.cat.link, &self.door, &mut self.tab); #[cfg(target_os = "macos")] let r = objc2::rc::autoreleasepool(|_| go()); #[cfg(not(target_os = "macos"))] let r = go();
+        match r { Ok(true) => self.close(), Ok(false) => {} Err(e) => { crate::note(&*e); self.close(); crate::tell(format!("The window had to close: {e}")); } } _ = el; self.sync();
     }
     fn hear(&mut self, el: &ActiveEventLoop, s: Say) {
         match s {
@@ -82,18 +83,17 @@ impl ApplicationHandler<Say> for App {
     fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
         if cause != StartCause::Init { return; }
         // The tray first, because a system without one still has the window.
-        self.tray = Tray::new(self.door.clone()).map_err(|e| crate::note(&*e)).ok(); self.sync(); if !self.hidden { self.open(el); }
+        self.tray = Tray::new(self.door.clone()).map_err(|e| crate::note(&*e)).ok(); #[cfg(target_os = "macos")] { let d = self.door.clone(); self.hidden |= os::started(move || _ = d.send_event(Say::Open(None))); } self.sync(); if !self.hidden { self.open(el); }
         if let Some(dir) = self.test.take() { let d = self.door.clone(); _ = std::thread::Builder::new().name("test".into()).spawn(move || crate::uitest::window(d, &dir)); }
     }
     fn user_event(&mut self, el: &ActiveEventLoop, s: Say) { self.hear(el, s); }
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, e: WindowEvent) {
         let Some(w) = self.win.as_mut().filter(|w| w.window.id() == id) else { return };
-        match e { WindowEvent::CloseRequested => { self.close(); return; } WindowEvent::RedrawRequested => { self.draw(el); return; } WindowEvent::Resized(_) => w.moving = false, _ => {} }
+        match e { WindowEvent::CloseRequested => { self.close(); return; } WindowEvent::RedrawRequested => { self.draw(el); return; } WindowEvent::Resized(_) => w.moving = false, WindowEvent::Occluded(c) => { w.covered = c; w.ask(0.0); } _ => {} }
         if w.state.on_window_event(&w.window, &e).repaint { w.ask(0.0); }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now(); if self.model.save_at().is_some_and(|t| t <= now) { self.model.save(); } if self.win.as_ref().is_some_and(|w| w.next.is_some_and(|t| t <= now)) { self.draw(el); }
-        #[cfg(target_os = "macos")] self.cat.turn();
         let next = [self.model.save_at(), self.win.as_ref().and_then(|w| w.next)].into_iter().flatten().min(); el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.win = None; self.cat.stop(); self.model.save(); self.tray = None; }
@@ -110,7 +110,7 @@ impl Win {
         }
         let (window, gpu) = os::window(el, a.with_inner_size(LogicalSize::new(side, side)))?; let surface = gpu.surface(&window)?; let ctx = Context::default(); ui::dress(&ctx); let letters = Letters::new(&ctx);
         let mut state = egui_winit::State::new(ctx.clone(), ViewportId::ROOT, el, Some(window.scale_factor() as f32), None, Some(4096)); state.init_accesskit(el, &window, door.clone()); let now = Instant::now();
-        Ok(Win { surface, gpu, state, ctx, letters, art: Art::default(), page: Win::page(tab), tab, desk: Desk::default(), icon: None, zoom: 0.0, last: now, next: Some(now), gap: Duration::from_millis(16), moving: false, window })
+        Ok(Win { surface, gpu, state, ctx, letters, art: Art::default(), page: Win::page(tab), tab, desk: Desk::default(), icon: None, zoom: 0.0, last: now, next: Some(now), gap: Duration::from_millis(16), moving: false, covered: false, window })
     }
     fn page(tab: usize) -> Page { match tab { 1 => Page::Sprites(None), 2 => Page::Mech(Mech::new()), 3 => Page::Studio(Box::new(Studio::new())), _ => Page::Play(Play::new()) } }
     pub fn go(&mut self, tab: usize) { if tab != self.tab { self.tab = tab; self.page = Win::page(tab); self.moving = false; } }
@@ -131,7 +131,7 @@ impl Win {
         let out = self.ctx.run_ui(input, |ui| {
             close |= ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::W)); let zero = ui.ctx().content_rect().center() - vec2(SIDE / 2.0, SIDE / 2.0); let mut b = Board { ui, art, zero }; let mut here = Here { model, link, desk, door };
             match page { Page::Play(p) => p.show(&mut b, &mut here), Page::Sprites(one) => screens::sprites(&mut b, &here, one), Page::Mech(m) => m.show(&mut b, &mut here), Page::Studio(s) => s.show(&mut b, &mut here) }
-            let style = here.model.current().clone(); let px = (30.0 * b.ui.pixels_per_point()).ceil(); let r = b.rect(35.0, 28.5, 30.0, 30.0); b.picture(r, Place::Logo, &style, px); b.text(58.0, 28.5, 0.0, "Cat cursor", 16.5, 700, BLACK);
+            let style = here.model.current().clone(); let px = (30.0 * b.ui.pixels_per_point()).ceil(); let left = if cfg!(target_os = "macos") { 64.0 } else { 0.0 }; let r = b.rect(35.0 + left, 28.5, 30.0, 30.0); b.picture(r, Place::Logo, &style, px); b.text(58.0 + left, 28.5, 0.0, "Cat cursor", 16.5, 700, BLACK);
             go = b.tabs(867.0, 28.5, 1.0, &["Playground", "Sprite sheet", "Mechanism", "Customize"], &ui::TAB, self.tab); if cfg!(target_os = "linux") && std::env::var_os("XDG_SESSION_TYPE").is_some_and(|s| s == "wayland") { wayland(&b); }
         });
         self.moving = self.art.pace.is_finite(); self.state.handle_platform_output(&self.window, out.platform_output); let mut delta = out.textures_delta; let id = |t: TextureId| match t { TextureId::Managed(n) => n * 2, TextureId::User(n) => ui::card(n) };

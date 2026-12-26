@@ -5,6 +5,8 @@ mod again; mod app; mod chibi; mod clip; mod desk; mod draw; mod effects; mod fo
 #[cfg(target_os = "linux")] #[path = "linux.rs"] #[allow(non_upper_case_globals)] mod os;
 #[cfg(windows)] #[path = "d3d.rs"] mod gpu;
 #[cfg(windows)] #[path = "windows.rs"] mod os;
+#[cfg(target_os = "macos")] #[path = "metal.rs"] mod gpu;
+#[cfg(target_os = "macos")] #[path = "mac.rs"] #[allow(non_upper_case_globals)] mod os;
 
 /// Remembers what went wrong, for whoever has to find out later.
 pub fn note(e: &dyn std::fmt::Display) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(model::folder().join("errors.txt")) { _ = writeln!(f, "{:?} {e}\n", std::time::SystemTime::now()); } }

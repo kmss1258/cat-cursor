@@ -1,4 +1,4 @@
-//! The cat on the screen. Runs on its own thread, so a busy window never makes it stutter; on a Mac, where only the main thread may own windows, the main loop calls `tick`.
+//! The cat on the screen. Runs on its own thread, so a busy window never makes it stutter; on a Mac, where only the main thread may own windows, the screen itself calls `tick`.
 use std::f64::consts::TAU;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -169,6 +169,7 @@ impl Overlay {
         let (quiet, soft) = (idle > 1.5 && (pos.x - was.x).hypot(pos.y - was.y) < 0.05 && !self.yarn.moving() && !self.lit, self.gpu.soft);
         Ok(if !live { Nap::Ms(8) } else if act == Sleep && idle > 45.0 || self.fade < 0.01 { Nap::Ms(55) } else if quiet { Nap::Ms(if soft { 60 } else { 30 }) } else if soft { Nap::Ms(20) } else { Nap::Frame })
     }
+    #[cfg(not(target_os = "macos"))]
     pub fn wait(&mut self, n: Nap) { match n { Nap::Frame => self.desk.next_frame(), Nap::Ms(n) => std::thread::sleep(std::time::Duration::from_millis(n)), Nap::Over => {} } }
 }
 impl Drop for Overlay {
@@ -227,6 +228,7 @@ pub fn ball(g: &mut Canvas, spin: f64) {
     } }
 }
 /// Marks the exact spot where you click. `n` pixels square.
+#[cfg(not(target_os = "macos"))]
 pub fn dot(n: u32, scale: f32) -> Pixmap {
     let mut p = Pixmap::new(n, n).unwrap(); let m = n as f32 / 2.0; let mut g = Canvas { to: &mut p, at: Transform::identity() }; g.fill(&circle(m, m, 4.5 * scale), grey(1.0, 1.0)); g.fill(&circle(m, m, 3.0 * scale), color(Rgb(0x404040), 1.0)); p
 }
@@ -258,4 +260,17 @@ impl Cat {
         self.run.store(false, std::sync::atomic::Ordering::Relaxed);
         for _ in 0..300 { if self.last.as_ref().is_none_or(|t| t.is_finished()) { return; } std::thread::sleep(std::time::Duration::from_millis(10)); }
     }
+}
+#[cfg(target_os = "macos")]
+pub struct Cat { pub link: Arc<Link>, beat: Option<crate::os::Beat> }
+#[cfg(target_os = "macos")]
+impl Cat {
+    pub fn new(link: Link) -> Cat { Cat { link: Arc::new(link), beat: None } }
+    pub fn start(&mut self) {
+        if self.beat.is_some() { return; } let sad = |e: Fail| { crate::note(&*e); crate::tell(format!("The cat had to stop: {e}")); };
+        match Overlay::open(self.link.clone()) { Ok(mut o) => { let b = crate::os::Beat::new(&o.win.layer); b.call(move || o.tick().unwrap_or_else(|e| { sad(e); Nap::Over })); self.beat = Some(b); } Err(e) => sad(e) }
+    }
+    /// For the tests.
+    pub fn pause(&mut self, secs: f64) { crate::os::pump(secs); }
+    pub fn stop(&mut self) { self.beat = None; }
 }
