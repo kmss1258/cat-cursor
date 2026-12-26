@@ -1,0 +1,37 @@
+[package]
+name = "cat-cursor"
+version = "2.0.0"
+edition = "2024"
+
+[dependencies]
+egui = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "x11"] }
+accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06", "async-io"] }
+winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+raw-window-handle = "0.6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+serde_json = "1"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
+ttf-parser = "0.25"
+rustybuzz = "0.20"
+libloading = "0.9"
+memmap2 = "0.9.12"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+glow = "0.16"
+x11-dl = "2"
+libc = "0.2"
+ksni = { version = "0.4", features = ["blocking"] }
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
