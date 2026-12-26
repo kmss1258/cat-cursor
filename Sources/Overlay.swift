@@ -51,6 +51,7 @@ func overlayWindow(_ size: CGSize, level: Int) -> NSWindow {
 
 final class Overlay: NSObject {
     let follower = Follower()
+    let live = Live()
     private let cat = CatView(frame: .zero)
     private let win = overlayWindow(CGSize(width: 100, height: 100), level: 2001)
     private let dotWin = overlayWindow(CGSize(width: 96, height: 96), level: 2002)
@@ -65,6 +66,7 @@ final class Overlay: NSObject {
     private var scriptT = 0.0
     private(set) var running = false
     var model: Model!
+    static let loadTime = 3.6        // how long the "Load" demo waits
 
     override init() {
         super.init()
@@ -108,6 +110,25 @@ final class Overlay: NSObject {
         [.leftMouseDown, .rightMouseDown, .otherMouseDown].map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }
     }
     private static func signature(_ c: NSCursor) -> String { "\(c.image.size)\(c.hotSpot)" }
+
+    /// Shows a reaction without doing the real thing. Waits for the tap of the click that asked for it.
+    func demo(_ a: Act) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, self.running else { return }
+            switch a {
+            case .loading: self.busyUntil = CACurrentMediaTime() + Self.loadTime
+            case .sleep: self.follower.rest()
+            case .meow: self.volumeEvent = self.volume ?? 0.6
+            case .roll: for i in 0..<60 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) / 60) { self.scroll += 5 } }
+            default: self.follower.demo = a
+            }
+        }
+    }
+    private func publish(_ m: MouseSample) {
+        if let v = m.volume { live.volume = v; live.volumeAt = CACurrentMediaTime() } else if live.volume != nil, CACurrentMediaTime() - live.volumeAt > 1.4 { live.volume = nil }
+        if live.act != follower.anim.act { live.act = follower.anim.act }
+        if live.yarn != yarn.present { live.yarn = yarn.present }
+    }
 
     private func sample() -> MouseSample {
         var m = MouseSample(); m.p = NSEvent.mouseLocation
@@ -178,6 +199,7 @@ final class Overlay: NSObject {
         dotWin.alphaValue = showDot ? 1 : 0
         dotWin.setFrameOrigin(CGPoint(x: m.p.x - 48, y: m.p.y - 48))
         yarn.step(dt, pointer: m.p, held: m.left, catDrag: false)
+        publish(m)
 
         // Napping costs next to nothing: drop the frame rate when little is happening.
         let quiet = follower.idle > 1.5 && hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !power.showing
@@ -196,15 +218,17 @@ final class Yarn: NSObject {
     var moving: Bool { win != nil && (grabbed || hypot(v.dx, v.dy) > 3) }
     var present: Bool { win != nil }
 
-    func toss(from p: CGPoint) {
+    private func appear(at p: CGPoint) {
         if win == nil {
             let w = overlayWindow(CGSize(width: 64, height: 64), level: 2000); w.ignoresMouseEvents = false
             let y = YarnView(frame: CGRect(x: 0, y: 0, width: 64, height: 64)); y.owner = self
             w.contentView = y; win = w; view = y
         }
-        c = CGPoint(x: p.x, y: p.y); v = CGVector(dx: .random(in: 380...620) * (Bool.random() ? 1 : -1), dy: .random(in: -300...300))
-        win?.orderFrontRegardless(); place()
+        c = p; v = .zero; win?.orderFrontRegardless(); place()
     }
+    func toss(from p: CGPoint) { appear(at: p); v = CGVector(dx: .random(in: 380...620) * (Bool.random() ? 1 : -1), dy: .random(in: -300...300)) }
+    /// Picked up from the playground: already in the hand.
+    func take(at p: CGPoint) { appear(at: p); lastP = p; grab() }
     func remove() { win?.orderOut(nil); win = nil; view = nil }
     func grab() { grabbed = true; v = .zero }
     private func place() { win?.setFrameOrigin(CGPoint(x: c.x - 32, y: c.y - 32)) }
@@ -235,12 +259,15 @@ final class Yarn: NSObject {
 final class YarnView: NSView {
     weak var owner: Yarn?
     var spin: CGFloat = 0
+    var onGrab: (() -> Void)?        // the resting ball in the playground
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-    override func hitTest(_ p: NSPoint) -> NSView? { hypot(p.x - 32, p.y - 32) < 20 ? self : nil }
-    override func mouseDown(with e: NSEvent) { owner?.grab() }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return hypot(q.x - bounds.midX, q.y - bounds.midY) < bounds.width * 0.31 ? self : nil }
+    override func mouseDown(with e: NSEvent) { owner?.grab(); onGrab?() }
     override func rightMouseDown(with e: NSEvent) { owner?.remove() }
     override func draw(_ d: NSRect) {
         let c = NSGraphicsContext.current!.cgContext, r: CGFloat = 16, gold = NSColor(hex: "E5B437").cgColor, dark = NSColor(hex: "B98A1E").cgColor
+        c.scaleBy(x: bounds.width / 64, y: bounds.height / 64)
         c.setFillColor(NSColor(white: 0, alpha: 0.14).cgColor); c.fillEllipse(in: CGRect(x: 20, y: 11, width: 34, height: 11))
         let tail = CGMutablePath(); tail.move(to: CGPoint(x: 38, y: 18)); tail.addCurve(to: CGPoint(x: 61, y: 15), control1: CGPoint(x: 48, y: 8), control2: CGPoint(x: 52, y: 22))
         c.setLineCap(.round)

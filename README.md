@@ -2,6 +2,8 @@
 
 Your mouse pointer, replaced by a little cat that runs after your mouse. Or a fox. Or a bunny.
 
+> This is a fork of [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor). It adds the playground, sprite sheet and mechanism screens and nine more cats to the Mac app. The download links below are for the original, without those; build this one with `./build.sh`.
+
 ![Characters running and talking](docs/demo.gif)
 
 **[Download for Mac](https://github.com/brocketdesign/cat-cursor/releases/latest/download/Cat-Cursor.zip)** · macOS 14 or later, Apple Silicon and Intel
@@ -35,9 +37,22 @@ Clicks, scrolling, purring and dizzy falls have soft sound effects, and each ani
 
 It also has a ball of yarn you can throw around the screen (in the same menu).
 
+## The window (this fork, Mac only)
+
+![Sprite sheet and mechanism](docs/screens.png)
+
+- **Playground**: click a reaction to see the cat do it, drag the yarn out onto your desktop, right-click the pretend file, or switch to the next cat.
+- **Sprite sheet**: every move as pictures. Click one to see it frame by frame.
+- **Mechanism**: turn the cat in eight directions, step through frames, slow it down, and show its bones.
+- **Customize**: everything about how it looks and behaves.
+
+Left alone, the cat now sits, lies down and then sleeps.
+
 ## 12 characters
 
 ![The built-in characters](docs/characters.png)
+
+This fork adds Snow, Russian Blue, Persian, Bengal, Scottish Fold, Moo, Mackerel, Sphynx and Tortie.
 
 ## 6 superheroes (Mac only for now)
 
@@ -60,14 +75,16 @@ Change the colours, pattern, eyes, ears, tail and accessories, use any emoji or 
 | File | What's in it |
 |---|---|
 | `Pose.swift` | The moves |
+| `Clip.swift` | The moves cut into frames |
 | `Rig.swift` | The bones |
 | `Renderer.swift` | The GPU drawing |
 | `Follower.swift` | Reactions to the mouse |
 | `Style.swift` | The built-in characters |
+| `Screens.swift` | Playground, sprite sheet and mechanism |
 | `Powers.swift` | The superheroes' powers |
 
 The Windows version is in `windows/` (C#, no extra packages). `dotnet build windows` makes it on a Windows PC, and GitHub builds and tests every change.
 
-On a Mac, your own styles are saved in `~/Library/Application Support/Cat Cursor/styles.json`. `CATCURSOR_DIR=$(mktemp -d) "build/Cat Cursor.app/Contents/MacOS/CatCursor" --logictest` runs the checks without moving your pointer. `promo/` draws the video and pictures, and `promo/sound.py` makes every sound and the music.
+On a Mac, your own styles are saved in `~/Library/Application Support/Cat Cursor/styles.json`. `CATCURSOR_DIR=$(mktemp -d) "build/Cat Cursor.app/Contents/MacOS/CatCursor" --logictest` runs the checks without moving your pointer, and `--uitest <folder>` instead of `--logictest` clicks through the window and saves pictures of it. `promo/` draws the video and pictures, and `promo/sound.py` makes every sound and the music.
 
-Inspired by the "Cat cursor" concept by [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899). All code and drawings here were made from scratch.
+Inspired by the "Cat cursor" concept by [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899). All code and drawings here were made from scratch. The window's font is [Figtree](https://github.com/erikdkennedy/figtree) (SIL Open Font License, see `Fonts/OFL.txt`).

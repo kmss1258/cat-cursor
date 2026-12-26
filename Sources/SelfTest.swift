@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import QuartzCore
 import simd
 
@@ -43,7 +44,24 @@ enum SelfTest {
         f = fresh(); s = run(1.6, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; check("hard shake falls", s.contains(.fall) && !s.contains(.purr))
         f = fresh(); s = run(60, f) { _, _ in at(500, 500) }; check("sits, then sleeps", s.contains(.sit) && f.anim.act == .sleep)
         check("wakes", run(0.3, f) { _, _ in at(530, 500) }.contains(.wake))
+        f = fresh(); check("lies down before sleeping", run(30, f) { _, _ in at(500, 500) }.contains(.lie) && f.anim.act == .lie, f.anim.act.rawValue)
+        f = fresh(); f.rest(); check("rests when asked", run(5, f) { _, _ in at(500, 500) }.contains(.sleep) && f.anim.act == .sleep); check("and wakes", run(0.3, f) { _, _ in at(530, 500) }.contains(.wake))
+        for a in [Act.leftPaw, .rightPaw, .bothPaws, .purr, .fall] { f = fresh(); f.demo = a; check("shows \(a.label)", run(0.1, f) { _, _ in at(500, 500) } == [a]) }
         f = fresh(); f.allowSleep = false; check("no nap when off", !run(60, f) { _, _ in at(500, 500) }.contains(.sleep))
+        // Clips
+        let t0 = CACurrentMediaTime(); for a in Act.reel { _ = Clip.of(a, Clip.facing) }; let t1 = CACurrentMediaTime(); for a in Act.reel { for n in 0..<4 { _ = Still.frame(Style.builtins[0], a, n, scale: 1) } }
+        print("clips \(Int((t1 - t0) * 1000)) ms, 64 stills \(Int((CACurrentMediaTime() - t1) * 1000)) ms")
+        check("every move is on the reel", Set(Act.reel) == Set(Act.allCases).subtracting([.drag]) && Act.reel.count == Act.allCases.count - 1)
+        func apart(_ a: Pose, _ b: Pose) -> Float { max(simd_distance(a.head, b.head), simd_distance(a.hip, b.hip), simd_distance(a.fl, b.fl), simd_distance(a.hr, b.hr), abs(a.tailUp - b.tailUp) * 20, abs(a.squash - b.squash) * 50) }
+        for a in Act.allCases {
+            let c = Clip.of(a, Clip.facing).cels; check("\(a.label) clip", c.count == a.frames * Clip.fine + 1 && c.allSatisfy { $0.act == a && simd_length($0.pose.head) < 95 })
+            if a.loops { check("\(a.label) loops without a jump", apart(c.first!.pose, c.last!.pose) < 0.5, "\(apart(c.first!.pose, c.last!.pose))") }
+        }
+        let desk = Desk(), items = desk.menu(desk.docs[0]).items
+        func pick(_ t: String) { if let i = items.first(where: { $0.title == t }) { _ = i.target?.perform(i.action) } }
+        pick("Duplicate"); pick("Duplicate"); check("files can be duplicated", desk.docs.map(\.name) == ["meow.txt", "meow copy.txt", "meow copy 2.txt"], "\(desk.docs.map(\.name))")
+        pick("Open"); pick("Quick Look"); pick("Get Info"); check("one window per file and kind", desk.panes.count == 2); pick("Move to Trash"); check("trash closes its windows", desk.panes.isEmpty && desk.docs.count == 2)
+        check("next cat goes all the way round", { var s = Style.cats[0], seen = Set<String>(); for _ in Style.cats { seen.insert(s.id); s = s.nextCat }; return seen.count == Style.cats.count && s == Style.cats[0] }(), "\(Style.cats.count) cats")
         func cues(_ secs: Double, _ g: (Double, Int) -> MouseSample) -> [Act] { let f = fresh(); var l: [Act] = []; for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); if let c = f.cue { l.append(c) } }; return l }
         check("one sound per click", cues(1) { _, i in var m = at(500, 500); m.leftClicks = i == 2 ? 1 : 0; return m } == [.leftPaw])
         check("one sound per scroll", cues(1) { _, _ in var m = at(500, 500); m.scroll = 4; return m } == [.roll])
@@ -98,6 +116,32 @@ enum SelfTest {
         guard let i = CommandLine.arguments.firstIndex(of: "--selftest"), CommandLine.arguments.count > i + 1 else { return }
         let dir = CommandLine.arguments[i + 1]; var n = 0
         Timer.scheduledTimer(withTimeInterval: 0.31, repeats: true) { _ in n += 1; snap(o.windowNumber, "\(dir)/f\(n).png"); if o.power.showing { snap(o.power.windowNumber, "\(dir)/p\(n).png") } }
+    }
+
+    /// Clicks through the real window without moving the pointer, and checks that the live cat answers.
+    static func ui(_ a: App, _ dir: String) {
+        guard ProcessInfo.processInfo.environment["CATCURSOR_DIR"] != nil else { print("needs CATCURSOR_DIR"); exit(1) }
+        let m = a.model, o = a.overlay!, live = o.live; var ok = true
+        m.selected = "midnight"; m.sounds = false; m.hidePointer = false; m.enabled = true
+        func check(_ n: String, _ b: Bool, _ note: String = "") { print(b ? "PASS" : "FAIL", n, note); ok = ok && b }
+        func click(_ x: CGFloat, _ y: CGFloat, drag: CGVector = .zero) {
+            let w = a.window!, k = w.contentView!.bounds.width / 880, p = CGPoint(x: x * k, y: w.contentView!.bounds.height - y * k)
+            let q = CGPoint(x: p.x + drag.dx * k, y: p.y - drag.dy * k)
+            for (t, p) in drag == .zero ? [(NSEvent.EventType.leftMouseDown, p), (.leftMouseUp, p)] : [(.leftMouseDown, p), (.leftMouseDragged, q), (.leftMouseUp, q)] { if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) } }
+        }
+        func shot(_ n: String) { snap(a.window!.windowNumber, "\(dir)/ui-\(n).png") }
+        var todo: [(Double, () -> Void)] = [], seen = Set<Act>(); let watch = live.$act.sink { seen.insert($0) }
+        func then(_ wait: Double, _ f: @escaping () -> Void) { todo.append((wait, f)) }
+        func next() { guard !todo.isEmpty else { return }; let s = todo.removeFirst(); s.1(); DispatchQueue.main.asyncAfter(deadline: .now() + s.0) { next() } }
+        for (i, x) in [(1, 635.0), (2, 730), (3, 820), (0, 540)] { then(0.7) { click(x, 28) }; then(0.1) { check("tab \(i) opens", live.tab == i, "\(live.tab)") } }
+        then(0.7) { click(797, 780) }; then(0.1) { check("next cat", m.selected == "marmalade", m.selected); m.selected = "midnight" }
+        for (n, x, y, act, wait) in [("left", 224.0, 680.0, Act.leftPaw, 0.8), ("right", 367, 680, .rightPaw, 0.8), ("middle", 511, 680, .bothPaws, 0.8), ("load", 797, 680, .loading, 2.2), ("scroll", 80, 780, .roll, 1.1), ("volume", 224, 780, .meow, 1.0), ("gently", 367, 780, .purr, 1.4), ("hard", 511, 780, .fall, 2.0), ("rest", 654, 780, .sleep, 3.2)] {
+            then(wait) { seen = []; click(x, y) }; then(0.8) { shot(n) }; then(3.4) { check("\(n) shows \(act.label)", seen.contains(act), "\(seen.map(\.rawValue))") }
+        }
+        then(0.5) { click(635, 28) }; then(0.5) { click(650, 410) }; then(0.5) { shot("frames"); click(730, 28) }; then(0.4) { click(685, 804); click(360, 620) }; then(0.1) { click(271, 749) }; then(0.4) { click(413, 694); shot("bones"); click(540, 28) }
+        then(0.6) { click(834, 87, drag: CGVector(dx: -600, dy: 120)) }; then(0.6) { click(234, 207); click(234, 207) }; then(0.4) { shot("desk"); click(650, 480) }
+        then(0) { check("yarn goes out to the desktop", live.yarn); watch.cancel(); m.enabled = false; print(ok ? "OK" : "NOT OK"); fflush(stdout); exit(ok ? 0 : 1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { next() }
     }
 
     /// Films the real window for the promo while styles are picked in it: 30 pictures a second, 8 seconds.

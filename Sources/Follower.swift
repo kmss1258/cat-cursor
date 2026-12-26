@@ -20,6 +20,7 @@ final class Follower {
     private(set) var idle: Double = 0
     private(set) var gap: CGFloat = 0
     private(set) var cue: Act?            // set for the one frame where a move with a sound begins
+    var demo: Act?                        // a one-off move asked for by the window
     private var last: CGPoint?
     private var trail: CGPoint?           // dragged behind the pointer like a leash, so the cat faces where it is going
     private var velocity = 0.0
@@ -27,6 +28,10 @@ final class Follower {
     private var downAt: CGPoint?, dragging = false, scrollIdle: Double = 9
     private var reversals: [(at: Double, speed: Double)] = [], dirX: CGFloat = 0, runX: CGFloat = 0, runStart: Double = 0
     private var clock: Double = 0, cooldown: Double = 0, nextStretch = 14.0
+    private var resting = false
+
+    /// Straight to sleep, without the wait. Any movement ends it.
+    func rest() { idle = max(idle, 7); nextStretch = .infinity; resting = true }
 
     func step(_ dt: Double, _ m: MouseSample) {
         clock += dt; cooldown -= dt; cue = nil
@@ -34,7 +39,7 @@ final class Follower {
         let dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y)
         let wasIdle = idle
         if moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0 { idle = 0 } else { idle += dt }
-        if idle < wasIdle { nextStretch = .random(in: 12...17) }
+        if idle < wasIdle { nextStretch = .random(in: 12...17); resting = false }
         shrink += ((m.small ? 0.62 : 1) - shrink) * CGFloat(1 - exp(-12 * dt))
         let k = size * shrink, act = anim.act
 
@@ -54,6 +59,7 @@ final class Follower {
             shake = v > 1100 ? .fall : .purr
             reversals.removeAll(); cooldown = 3
         }
+        if let d = demo { shake = d; demo = nil }
 
         // Where to look and stand: paws just behind the pointer.
         let reach: Float = 33
@@ -118,8 +124,9 @@ final class Follower {
             else { anim.play(unit > (act == .run ? 190 : 260) ? .run : .walk) }
         }
         else if m.busy { anim.play(.loading) }
-        else if act == .sleep, idle < 0.1 { anim.play(.wake) }
-        else if idle > 40, allowSleep { anim.play(.sleep) }
+        else if act == .sleep || act == .lie, idle < 0.1 { anim.play(.wake) }
+        else if resting || (idle > 40 && allowSleep) { anim.play(.sleep) }
+        else if idle > 25, allowSleep { anim.play(.lie) }
         else if idle > 6 { if idle > nextStretch { nextStretch = idle + .random(in: 14...24); anim.play(.stretch, restart: true) } else { anim.play(.sit) } }
         else { anim.play(.idle) }
 

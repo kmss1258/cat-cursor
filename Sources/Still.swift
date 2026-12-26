@@ -8,6 +8,15 @@ enum Still {
         let a = Animator(); a.heading = heading
         if act == .walk { a.gait = 1.6 } else if act == .run { a.gait = 2.6 }
         a.play(act); a.seek(t)
+        return paint(c, s, a, scale, crop, shadow, bones, tweak)
+    }
+    /// One frame of a move, just as the window plays it.
+    static func frame(_ s: Style, _ act: Act, _ n: Int, scale: CGFloat) -> CGImage? {
+        guard let c = CGContext(data: nil, width: Int(240 * scale), height: Int(220 * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let a = Animator(); a.heading = act == .fall ? Clip.flat : Clip.facing; a.loudness = Clip.quiet; a.cel = Clip.of(act, a.heading).at(Double(n))
+        return paint(c, s, a, scale, CGRect(x: 0, y: 0, width: 240, height: 220), 1, false, nil)
+    }
+    private static func paint(_ c: CGContext, _ s: Style, _ a: Animator, _ scale: CGFloat, _ crop: CGRect, _ shadow: Float, _ bones: Bool, _ tweak: ((inout Pose) -> Void)?) -> CGImage? {
         c.scaleBy(x: scale, y: scale); c.translateBy(x: -crop.minX, y: -crop.minY)
         if s.animal == .picture {
             guard let g = Sticker.image(s) else { return nil }
@@ -15,7 +24,7 @@ enum Still {
             return c.makeImage()
         }
         var p = a.pose; tweak?(&p)
-        let f = buildRig(p, style: s, heading: heading + a.spin, eyes: a.eyes, spinner: act == .loading ? frac(t) : -1, time: t, shadow: shadow, wind: a.wind)
+        let f = buildRig(p, style: s, heading: a.heading + a.spin, eyes: a.eyes, spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, shadow: shadow, wind: a.wind)
         if let g = Renderer.shared.image(f, crop: crop, scale: scale) { c.draw(g, in: crop) }
         Effects.draw(c, a, f, s, bones: bones)
         return c.makeImage()
@@ -26,6 +35,13 @@ enum Still {
         if s.animal == .picture { return Sticker.image(s) }
         let tall: CGFloat = s.animal == .bunny ? 106 : 78, side = tall
         return image(s, act: .sit, heading: -1.75, scale: px / side, crop: CGRect(x: 120 - side / 2, y: 58 + 34, width: side, height: side), shadow: 0) { $0.headPitch = 0.3; $0.headRoll = 0.1; $0.eyeOpen = 1; $0.earBack = 0 }
+    }
+
+    /// The mark in the window's header: the cat lying down, so there is a head and a tail.
+    static func logo(_ s: Style, px: CGFloat) -> CGImage? {
+        if s.animal == .picture { return Sticker.image(s) }
+        let side: CGFloat = s.animal == .bunny ? 100 : 76
+        return image(s, act: .lie, t: 2, heading: -1.95, scale: px / side, crop: CGRect(x: 126 - side / 2, y: 49, width: side, height: side), shadow: 0)
     }
 
     static func appIcon(_ s: Style, px: Int) -> CGImage? {
@@ -79,8 +95,7 @@ enum Still {
         for (n, a) in acts.enumerated() { for (k, t) in a.1.enumerated() { put(image(Style.builtins[0], act: a.0, t: t, scale: 1), (n % 2) * 4 + k, n / 2) } }
         for k in 0..<8 { put(image(Style.builtins[0], act: .walk, t: 0.2, heading: Float(k) * .pi / 4, scale: 1), k, 8) }
         for k in 0..<8 { put(image(Style.builtins[1], act: .walk, t: 0.2, heading: Float(k) * .pi / 4, scale: 1), k, 9) }
-        for (k, s) in Style.builtins.prefix(12).enumerated() { put(image(s, act: k < 8 ? .idle : .sit, scale: 1), k % 8, 10 + k / 8) }
-        for k in 0..<4 { put(image(Style.builtins[k + 6], act: .walk, t: 0.2, heading: -0.6, scale: 1), 4 + k, 11) }
+        for (k, s) in Style.builtins.prefix(16).enumerated() { put(image(s, act: .idle, scale: 1), k % 8, 10 + k / 8) }
         for k in 0..<8 { put(image(Style.builtins[k + 2 > 10 ? k : k + 2], act: [.sit, .sleep, .meow, .run][k % 4], t: 1 * (k % 4 == 2 ? 0.3 : 1.5), scale: 1, bones: k == 7), k, 12) }
         if let i = c.makeImage() { png(i, path) }
     }

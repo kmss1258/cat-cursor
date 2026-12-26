@@ -15,7 +15,7 @@ enum Effects {
         c.setLineCap(.round); c.setLineJoin(.round)
         switch a.act {
         case .leftPaw, .rightPaw, .bothPaws:
-            let k = (t - 0.09) / 0.3
+            let k = (t - CGFloat(Act.hit) - 0.02) / 0.3
             guard k > 0, k < 1 else { break }
             let p = CGPoint(x: CGFloat(f.paw.x), y: CGFloat(f.paw.y)), dir = CGFloat(a.heading)
             let base = atan2(sin(dir) * 0.42, cos(dir))

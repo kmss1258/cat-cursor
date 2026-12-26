@@ -17,10 +17,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         model.onStyle = { [weak self] in self?.refreshIcons() }
         refreshIcons(); registerHotKey(); buildMainMenu()
         if CommandLine.arguments.contains("--selftest") { SelfTest.run(overlay, model) ; return }
-        if let i = CommandLine.arguments.firstIndex(of: "--film") { openStudio(); SelfTest.film(self, CommandLine.arguments[i + 1]); return }
+        if let i = CommandLine.arguments.firstIndex(of: "--film") { customize(); SelfTest.film(self, CommandLine.arguments[i + 1]); return }
         if model.enabled { overlay.start() }
         let login = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         if !login, !CommandLine.arguments.contains("--background") { openStudio() }
+        if let i = CommandLine.arguments.firstIndex(of: "--uitest"), CommandLine.arguments.count > i + 1 { SelfTest.ui(self, CommandLine.arguments[i + 1]); return }
+        if CommandLine.arguments.contains("--cursortab") { overlay.live.tab = 3 }
+        if let i = CommandLine.arguments.firstIndex(of: "--tab"), CommandLine.arguments.count > i + 1 { overlay.live.tab = Int(CommandLine.arguments[i + 1]) ?? 0 }
         if let i = CommandLine.arguments.firstIndex(of: "--snapstudio"), CommandLine.arguments.count > i + 1 {
             let p = CommandLine.arguments[i + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { SelfTest.snap(self.window!.windowNumber, p); print("arrow visible:", SystemPointer.visible); NSApp.terminate(nil) }
@@ -53,7 +56,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         m.items.last?.isEnabled = model.enabled
         add("Sound Effects", #selector(toggleSounds), model.sounds)
         m.addItem(.separator())
-        add("Customize…", #selector(openStudio), key: ",")
+        add("Open Cat Cursor", #selector(openStudio), key: "o")
+        add("Customize…", #selector(customize), key: ",")
         add("Quit Cat Cursor", #selector(quit), key: "q")
         m.autoenablesItems = false
     }
@@ -63,11 +67,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     @objc func yarn() { overlay.yarn.present ? overlay.yarn.remove() : overlay.yarn.toss(from: NSEvent.mouseLocation) }
     @objc func quit() { NSApp.terminate(nil) }
 
+    @objc func customize() { overlay.live.tab = 3; openStudio() }
     @objc func openStudio() {
         if window == nil {
-            let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 940, height: 730), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let room = NSScreen.main?.visibleFrame.size ?? CGSize(width: 880, height: 880), side = max(700, min(880, room.width, room.height))
+            let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: side, height: side), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Cat Cursor"; w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isReleasedWhenClosed = false; w.delegate = self
-            w.backgroundColor = NSColor(hex: "E8E8E8"); w.contentView = NSHostingView(rootView: Studio(model: model)); w.center(); window = w
+            // The empty toolbar only makes the title bar as tall as the header, so the three buttons line up with it.
+            w.appearance = NSAppearance(named: .aqua); w.toolbar = NSToolbar(); w.toolbarStyle = .unified; w.titlebarSeparatorStyle = .none
+            let v = NSHostingView(rootView: Root(model: model, overlay: overlay, live: overlay.live)); v.sizingOptions = []; v.safeAreaRegions = []
+            w.backgroundColor = NSColor(hex: "E9E9E8"); w.contentView = v; w.setContentSize(CGSize(width: side, height: side))
+            w.contentAspectRatio = CGSize(width: 1, height: 1); w.contentMinSize = CGSize(width: 700, height: 700); w.center(); window = w
         }
         NSApp.setActivationPolicy(.regular); window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }

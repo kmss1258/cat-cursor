@@ -11,17 +11,19 @@ func frac(_ x: Float) -> Float { x - floor(x) }
 func wrapAngle(_ a: Float) -> Float { var x = a.truncatingRemainder(dividingBy: 2 * .pi); if x > .pi { x -= 2 * .pi }; if x < -.pi { x += 2 * .pi }; return x }
 
 enum Act: String, CaseIterable, Identifiable {
-    case idle, walk, run, sit, loading, sleep, wake, leftPaw, rightPaw, bothPaws, drag, fall, purr, stretch, meow, roll
+    case idle, walk, run, sit, loading, lie, sleep, wake, leftPaw, rightPaw, bothPaws, drag, fall, purr, stretch, meow, roll
     var id: String { rawValue }
     var label: String {
-        ["idle": "Idle", "walk": "Walk", "run": "Run", "sit": "Sit", "loading": "Loading", "sleep": "Sleep", "wake": "Wake up", "leftPaw": "Left paw", "rightPaw": "Right paw",
-         "bothPaws": "Both paws", "drag": "Drag", "fall": "Spin and fall", "purr": "Purr and turn", "stretch": "Stretch", "meow": "Talk", "roll": "Roll"][rawValue]!
+        ["idle": "Idle", "walk": "Walk", "run": "Run", "sit": "Sit", "loading": "Loading", "lie": "Lie down", "sleep": "Sleep", "wake": "Wake up", "leftPaw": "Left paw", "rightPaw": "Right paw",
+         "bothPaws": "Both paws", "drag": "Drag", "fall": "Spin and fall", "purr": "Purr and turn", "stretch": "Stretch", "meow": "Meow", "roll": "Roll"][rawValue]!
     }
+    /// When a raised paw comes down on the pointer.
+    static let hit: Float = 0.17
     /// Length of one play; nil = lasts as long as the situation does.
     var duration: Float? {
         switch self {
-        case .leftPaw, .rightPaw: return 0.42
-        case .bothPaws: return 0.5
+        case .leftPaw, .rightPaw: return 0.52
+        case .bothPaws: return 0.6
         case .fall: return 2.6
         case .purr: return 2.0
         case .stretch: return 1.3
@@ -72,6 +74,19 @@ struct Pose {
         } } } } }
     }
     static var still: Pose { var p = Pose(); withUnsafeMutableBytes(of: &p) { for i in $0.indices { $0[i] = 0 } }; return p }
+    static func mix(_ a: Pose, _ b: Pose, _ k: Float) -> Pose {
+        var p = a
+        withUnsafeMutableBytes(of: &p) { pp in withUnsafeBytes(of: b) { bp in
+            let x = pp.bindMemory(to: Float.self), y = bp.bindMemory(to: Float.self)
+            for i in 0..<x.count { x[i] += (y[i] - x[i]) * k }
+        } }
+        return p
+    }
+}
+
+/// Everything that decides how one moment of an animation looks, so it can be stored and shown again.
+struct Cel {
+    var act = Act.idle, t: Float = 0, time: Float = 0, phase: Float = 0, rollAngle: Float = 0, wind: Float = 0, pose = Pose()
 }
 
 enum EyeMode: Float { case open = 0, happy = 1, closed = 2, dizzy = 3 }
@@ -94,6 +109,12 @@ final class Animator {
     var loudness: Float = 0.7
     private(set) var wind: Float = 0 // lifts a cape: 0 hangs, 1 flies straight back
     private var blinkAt: Float = 2, twitchAt: Float = 3
+    private var from = Act.idle      // the move before this one
+    var lifelike = true              // blinks and ear twitches at random moments
+    var cel: Cel {
+        get { Cel(act: act, t: t, time: time, phase: phase, rollAngle: rollAngle, wind: wind, pose: pose) }
+        set { act = newValue.act; t = newValue.t; time = newValue.time; phase = newValue.phase; rollAngle = newValue.rollAngle; wind = newValue.wind; pose = newValue.pose }
+    }
 
     var finished: Bool { act.duration.map { t >= $0 } ?? false }
 
@@ -103,13 +124,14 @@ final class Animator {
         switch (act, a) {
         case (.run, .idle), (.run, .walk), (.roll, _): motion.squash -= 2.6
         case (_, .run): motion.squash -= 1.6
-        case (_, .sit), (_, .sleep): motion.squash -= 1.4
+        case (.lie, .sleep): break
+        case (_, .sit), (_, .sleep), (_, .lie): motion.squash -= 1.4
         case (_, .meow), (_, .purr): motion.squash += 1.8
         case (_, .bothPaws): motion.squash += 2.4
         case (_, .stretch), (_, .wake): motion.squash += 1
         default: break
         }
-        act = a; t = 0
+        from = act; act = a; t = 0
         if a == .roll { rollAngle = 0 }
     }
     func snap() { pose = target(); motion = Pose.still }
@@ -120,7 +142,7 @@ final class Animator {
         wind += ((act == .run ? 1 : act == .walk || act == .drag ? 0.45 : act == .fall ? 0.7 : 0) - wind) * (1 - exp(-7 * dt))
         let d = act.duration
         // While the button is held, freeze the tap at the moment of contact.
-        if held, act == .leftPaw || act == .rightPaw || act == .bothPaws, t > 0.16 { t = 0.16 } else { t += dt }
+        if held, act == .leftPaw || act == .rightPaw || act == .bothPaws, t > Act.hit + 0.09 { t = Act.hit + 0.09 } else { t += dt }
         if let d, t > d { t = d }
         phase = frac(phase + gait * dt)
         if act == .roll { rollAngle += rollSpeed * dt }
@@ -130,7 +152,7 @@ final class Animator {
         switch act {
         case .leftPaw, .rightPaw, .bothPaws: rate = 46
         case .walk, .run, .drag, .roll: rate = 34
-        case .sleep, .sit, .loading: rate = 11
+        case .sleep, .lie, .sit, .loading: rate = 11
         default: rate = 19
         }
         // Whole-body rotations wrap, so unwind them before blending back.
@@ -159,6 +181,8 @@ final class Animator {
         switch act {
         case .purr: return smooth(t / 2) * 2 * .pi
         case .fall: return smooth(t / 0.8) * 4 * .pi
+        case .leftPaw, .rightPaw, .bothPaws:      // shows its front while the paw is up
+            return max(-0.7, min(0.7, wrapAngle(-.pi / 2 - heading))) * smooth(t / 0.07) * (1 - smooth((t - Act.hit + 0.03) / 0.07))
         default: return 0
         }
     }
@@ -184,8 +208,8 @@ final class Animator {
         case .loading:
             sit(&p)
             p.headRoll = sin(time * 2.6) * 0.2; p.head.y = -sin(time * 2.6) * 2.5
-        case .sleep:
-            if t < 0.45 { sit(&p) } else { loaf(&p) }
+        case .sleep, .lie:
+            if act == .lie ? t < 0.75 : t < 0.45 && from != .lie { sit(&p) } else { loaf(&p) }
         case .wake:
             if t < 0.12 { loaf(&p) } else if t < 0.65 { bow(&p) }
         case .stretch: if t < 1.1 { bow(&p); p.tailUp += sin(time * 6) * 0.1 }
@@ -216,16 +240,14 @@ final class Animator {
 
         switch act {
         case .leftPaw, .rightPaw, .bothPaws:
-            let both = act == .bothPaws, hit: Float = 0.07
-            if t < hit {                                   // lift the paw
-                let up = V3(25, 0, 32)
-                p.squash = 0.07
-                if both { p.lift = 9; p.fl = up + V3(4, 6, -6); p.fr = up + V3(4, -6, -6); p.chest.z += 6; p.head += V3(0, 0, 5) }
-                else {
-                    p.chest += V3(0, 0, 4); p.head += V3(-2, 0, 4)
-                    if act == .leftPaw { p.fl = up + V3(0, 7, 0) } else { p.fr = up + V3(0, -7, 0) }
-                }
-            } else if t < 0.3 {                            // and slap it down on the pointer
+            let both = act == .bothPaws
+            if t < Act.hit {                               // stand up with the paw out to the side
+                p.hip = V3(-8, 0, 24); p.chest = V3(0, 0, 45); p.head = V3(8, 0, 68); p.hl = V3(-4, 9, 5); p.hr = V3(-4, -9, 5); p.tailBase = V3(-13, 0, -2)
+                p.fl = V3(14, 7, 33); p.fr = V3(14, -7, 33); p.squash = 0.05
+                if both { p.lift = 9 }
+                if both || act == .leftPaw { p.fl = V3(9, 37, 60) }
+                if both || act == .rightPaw { p.fr = V3(9, -37, 60) }
+            } else if t < Act.hit + 0.23 {                 // and slap it down on the pointer
                 p.chest = V3(16, 0, 26); p.head = V3(28, 0, 45); p.headPitch = 0.05
                 if both || act == .leftPaw { p.fl = V3(32, 4, 5) }
                 if both || act == .rightPaw { p.fr = V3(32, -4, 5) }
@@ -244,7 +266,7 @@ final class Animator {
         // At rest, look towards the person at the screen, and keep the resting tail on the visible side.
         let look = wrapAngle(-.pi / 2 - heading)
         switch act {
-        case .sit, .loading, .sleep: p.headYaw = max(-0.5, min(0.5, look)); p.tailSide *= viewSide; p.tailSideCurl *= viewSide
+        case .sit, .loading, .sleep, .lie: p.headYaw = max(-0.5, min(0.5, look)); p.tailSide *= viewSide; p.tailSideCurl *= viewSide
         case .idle: p.headYaw = max(-0.25, min(0.25, look))
         default: break
         }
@@ -254,7 +276,7 @@ final class Animator {
             p.tailUp -= push * 0.12; p.tailSide -= bend * 0.8; p.tailSideCurl -= bend * 0.05
             p.headYaw += bend * 0.35; p.headRoll -= bend * 0.16; p.head.y += bend * 3; p.hip.y -= bend * 2
         }
-        if [.idle, .sit, .walk, .loading].contains(act) {
+        if lifelike, [.idle, .sit, .walk, .loading, .lie].contains(act) {
             if time > blinkAt { p.eyeOpen = 0 }
             if time > twitchAt { p.earBack += 0.3 }
         }

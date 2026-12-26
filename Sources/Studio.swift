@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private let gold = Color(nsColor: NSColor(hex: "E5B437")), page = Color(nsColor: NSColor(hex: "E8E8E8")), card = Color(nsColor: NSColor(hex: "F5F5F3"))
+let gold = Color(nsColor: NSColor(hex: "E5B437")), page = Color(nsColor: NSColor(hex: "E9E9E8")), card = Color(nsColor: NSColor(hex: "F5F5F3"))
 
 struct Pill: ButtonStyle {
     var on = false
@@ -83,23 +83,28 @@ enum Thumbs {
         let i = Still.image(s, heading: -2.2, scale: 1.4, crop: crop).map { NSImage(cgImage: $0, size: NSSize(width: 72, height: 72)) } ?? NSImage()
         cache[key] = i; return i
     }
+    private static var frames: [String: NSImage] = [:]
+    static func frame(_ s: Style, _ a: Act, _ n: Int, _ scale: CGFloat) -> NSImage {
+        let key = "\(s)\(a.rawValue) \(n) \(scale)"; if let i = frames[key] { return i }
+        if frames.count > 600 { frames.removeAll() }
+        let i = Still.frame(s, a, n, scale: scale * 2).map { NSImage(cgImage: $0, size: NSSize(width: 240 * scale, height: 220 * scale)) } ?? NSImage()
+        frames[key] = i; return i
+    }
 }
 
 struct Studio: View {
     @ObservedObject var model: Model
     @StateObject var stage = Stage()
-    @State private var tab = CommandLine.arguments.contains("--cursortab") ? 1 : 0
+    @State private var tab = 0
     @State private var confirmDelete: Style?
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(nsImage: Still.head(model.current, px: 64).map { NSImage(cgImage: $0, size: NSSize(width: 32, height: 32)) } ?? NSImage()).accessibilityHidden(true)
-                Text("Cat Cursor").font(.system(size: 17, weight: .bold))
                 Spacer()
                 Toggle(isOn: $model.enabled) { Text(model.enabled ? "On" : "Off").font(.system(size: 13, weight: .semibold)) }.toggleStyle(.switch).tint(gold)
                     .accessibilityLabel("Cat cursor")
-            }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 6)
+            }.padding(.horizontal, 20).padding(.bottom, 6)
 
             HStack(alignment: .top, spacing: 18) {
                 VStack(spacing: 12) {
@@ -125,7 +130,8 @@ struct Studio: View {
 
             gallery.padding(.top, 12)
         }
-        .frame(minWidth: 860, minHeight: 690).background(page).preferredColorScheme(.light).tint(gold)
+        .background(page).tint(gold)
+        .onAppear { if CommandLine.arguments.contains("--cursortab") { tab = 1 } }
         .confirmationDialog("Delete “\(confirmDelete?.name ?? "")”?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button("Delete style", role: .destructive) { if let s = confirmDelete { model.remove(s) }; confirmDelete = nil }
         } message: { Text("You can't get it back.") }

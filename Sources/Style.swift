@@ -66,6 +66,15 @@ struct Style: Codable, Identifiable, Equatable {
         Style(id: "calico", name: "Calico", pattern: .patches, fur: "FBF5EA", fur2: "E58A3A", eye: "5B9E6B", pupil: "171310", pupilSize: 0.74, outline: "C9BBA6", inner: "F2B6AC", nose: true),
         Style(id: "siamese", name: "Siamese", pattern: .points, fur: "EFE2CC", fur2: "4A382F", eye: "6FB6E8", pupil: "14202B", pupilSize: 0.62, inner: "6B5145", nose: false),
         Style(id: "smoke", name: "Smoke", pattern: .tabby, fur: "8E97A3", fur2: "59626F", eye: "F2D24B", pupil: "15181C", pupilSize: 0.66, inner: "C8A3A6", nose: true, accessory: .collar, chub: 1.1),
+        Style(id: "snow", name: "Snow", fur: "FFFFFF", fur2: "F1ECE6", eye: "6CB8EE", pupil: "17324A", pupilSize: 0.6, outline: "CBD3DC", inner: "F6BFC4", nose: true),
+        Style(id: "russian", name: "Russian Blue", fur: "6F7F92", fur2: "55647A", eye: "86D06B", pupil: "10151B", pupilSize: 0.6, inner: "A7949F", nose: true, chub: 0.92, head: 0.96, ears: 1.12, tail: 1.08),
+        Style(id: "persian", name: "Persian", pattern: .points, fur: "F8EAD6", fur2: "D9B48A", eye: "E08B2C", pupil: "20140C", pupilSize: 0.66, eyeSize: 1.12, outline: "CDB79C", inner: "EFC0AE", nose: true, chub: 1.26, head: 1.12, ears: 0.68, tail: 0.85, fluff: 2.6),
+        Style(id: "bengal", name: "Bengal", pattern: .spots, fur: "DDA25A", fur2: "5C3318", eye: "B7D95A", pupil: "1A120B", pupilSize: 0.6, inner: "E7B48F", nose: true, chub: 0.94, ears: 0.92, tail: 1.05),
+        Style(id: "fold", name: "Scottish Fold", pattern: .tabby, fur: "B9B4AE", fur2: "88827C", eye: "F0A93A", pupil: "18130F", pupilSize: 0.8, eyeSize: 1.2, inner: "D9B3AE", nose: true, chub: 1.18, head: 1.12, ears: 0.5, fluff: 1.4),
+        Style(id: "moo", name: "Moo", pattern: .patches, fur: "FCFBF8", fur2: "17181C", eye: "F2CF4A", pupil: "101010", pupilSize: 0.7, outline: "C9CCD2", inner: "F0B4B4", nose: true),
+        Style(id: "mackerel", name: "Mackerel", pattern: .tabby, fur: "A58A6B", fur2: "4B3A2B", eye: "9CCB62", pupil: "15110C", pupilSize: 0.66, inner: "D2A58F", nose: true),
+        Style(id: "sphynx", name: "Sphynx", fur: "E9BFAE", fur2: "D29F8E", eye: "7FC7D9", pupil: "1A1717", pupilSize: 0.55, eyeSize: 1.12, outline: "FAFAF7", inner: "D88F86", nose: true, chub: 0.84, ears: 1.42, tail: 1.1, fluff: 0.8),
+        Style(id: "tortie", name: "Tortie", pattern: .patches, fur: "2B211D", fur2: "C8702E", eye: "E9B93C", pupil: "120D0A", pupilSize: 0.68, inner: "6E4A3C", nose: true, tail: 1.05, fluff: 1.5),
         Style(id: "fox", name: "Fox", animal: .fox, pattern: .tuxedo, fur: "E2642B", fur2: "FFF6EA", eye: "2A1712", pupil: "1A0E0A", pupilSize: 0.9, eyeSize: 0.85, inner: "3A2019", nose: true, ears: 1.05, tail: 1.05, fluff: 2.6, word: "YIP!"),
         Style(id: "bunny", name: "Bunny", animal: .bunny, pattern: .solid, fur: "FFF9F3", fur2: "F3DCD3", eye: "3A2B2B", pupil: "241919", pupilSize: 0.9, outline: "D9C6BF", inner: "F6B8BE", nose: true, accent: "F08CA0", word: "SQUEAK!"),
         Style(id: "bear", name: "Bear", animal: .bear, pattern: .solid, fur: "8A5A3A", fur2: "D9B48C", eye: "20130C", pupil: "160C07", pupilSize: 0.9, eyeSize: 0.8, inner: "D9B48C", nose: true, chub: 1.18, word: "ROAR!"),
@@ -81,6 +90,9 @@ struct Style: Codable, Identifiable, Equatable {
         Style(id: "novahound", name: "Novahound", animal: .dog, pattern: .suit, fur: "FFF4E2", fur2: "0F8B8D", eye: "FFFFFF", pupil: "1B110B", pupilSize: 0.78, outline: "CDB79C", inner: "A86A3D", nose: true, accent: "FFC933", accessory: .cape, accessoryColor: "F0569A", word: "TA-DA!", hero: .stars),
     ]
     var isBuiltin: Bool { Style.builtins.contains { $0.id == id } }
+    /// The plain cats, in the order the playground walks through them.
+    static let cats = builtins.filter { $0.animal == .cat && $0.power == .none && $0.accessory != .santa }
+    var nextCat: Style { let l = Style.cats; return l[((l.firstIndex { $0.id == id } ?? -1) + 1) % l.count] }
 
     static func random() -> Style {
         func hex(_ h: CGFloat, _ s: CGFloat, _ b: CGFloat) -> String { NSColor(hue: h.truncatingRemainder(dividingBy: 1), saturation: s, brightness: b, alpha: 1).hex }
