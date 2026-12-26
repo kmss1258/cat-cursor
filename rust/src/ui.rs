@@ -102,7 +102,7 @@ impl Art {
         if self.pics.len() > 160 { let now = self.pass; self.pics.retain(|_, p| p.used == now || { gpu.drop_texture(card(p.id)); false }); }
     }
     fn picture(&mut self, place: Place, s: &Arc<Style>, k: f32) -> Option<(TextureId, Vec2)> {
-        let pic = self.pics.get_mut(&place); if pic.as_ref().is_none_or(|p| p.scale != k || !Arc::ptr_eq(&p.style, s) && *p.style != **s) && !self.want.iter().any(|w| w.0 == place) { self.want.push((place, s.clone(), k)); }
+        let pic = self.pics.get_mut(&place); if pic.as_ref().is_none_or(|p| p.scale != k || !Arc::ptr_eq(&p.style, s) && *p.style != **s) && !self.want.iter().any(|w| w.0 == place) { let at = if place == Place::Logo { 0 } else { self.want.len() }; self.want.insert(at, (place, s.clone(), k)); }
         pic.map(|p| { p.used = self.pass; (TextureId::User(p.id), p.size / p.scale) })
     }
 }
