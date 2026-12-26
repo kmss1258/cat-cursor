@@ -53,7 +53,7 @@ impl Letters {
     }
 }
 pub fn dress(ctx: &Context) {
-    ctx.options_mut(|o| { o.zoom_with_keyboard = false; o.theme_preference = egui::ThemePreference::Light; });
+    ctx.options_mut(|o| { o.zoom_with_keyboard = false; o.input_options.max_double_click_delay = 0.5; o.theme_preference = egui::ThemePreference::Light; });       // half a second between two clicks, like the systems
     ctx.style_mut_of(egui::Theme::Light, |s| {
         for (t, n) in [(egui::TextStyle::Body, 12.5), (egui::TextStyle::Button, 12.5), (egui::TextStyle::Small, 11.0), (egui::TextStyle::Heading, 16.5)] { s.text_styles.insert(t, font(n, 500)); }
         s.spacing.item_spacing = vec2(8.0, 9.0); s.spacing.button_padding = vec2(9.0, 5.0); s.spacing.menu_margin = 6.into(); s.spacing.interact_size = vec2(20.0, 26.0); s.spacing.scroll.floating_width = 3.0; s.spacing.scroll.bar_width = 6.0;
