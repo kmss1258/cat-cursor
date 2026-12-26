@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Linq;
 using System.Threading;
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -30,27 +31,36 @@ static class Program
             if (After("--sheet") is string sheet) { Still.Sheet(sheet); return 0; }
             if (After("--heroes") is string heroes) { Still.Heroes(heroes); return 0; }
             if (After("--icon") is string icon) { if (icon.EndsWith(".ico")) Still.Ico(Style.Builtins[0], icon); else Still.Save(Still.AppIcon(Style.Builtins[0], 256), icon); return 0; }
+            if (Store.Own == null && args.Any(a => a.EndsWith("test"))) throw new InvalidOperationException("The tests need CATCURSOR_DIR, so they cannot touch your own settings and styles");
             if (After("--logictest") is string log) return SelfTest.Logic(log) ? 0 : 1;
+            if (args.Contains("--bench")) { SelfTest.Bench(); return 0; }
             if (After("--screentest") is string shots) return SelfTest.Screen(shots) ? 0 : 1;
             return Run();
         }
         catch (Exception e) { if (OperatingSystem.IsWindows()) WindowsPointer.Restore(true); Console.Error.WriteLine(e); Note(e); return 2; }
     }
 
+    static FileStream only;         // held as long as the program runs, so there is never a second one
     static int Run()
     {
         bool testing = After("--uitest") != null;
-        if (!testing) try { using var other = new NamedPipeClientStream(".", Pipe, PipeDirection.Out, PipeOptions.CurrentUserOnly); other.Connect(150); return 0; } catch (Exception e) when (e is TimeoutException || e is IOException) { }     // already running: that one opens its window
+        if (!testing) try { only = new FileStream(Path.Combine(Store.Folder, "running"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException)
+            {   // Already running: that one opens its window.
+                try { using var other = new NamedPipeClientStream(".", Pipe, PipeDirection.Out, PipeOptions.CurrentUserOnly); other.Connect(3000); } catch (Exception e) when (e is TimeoutException || e is IOException) { }
+                return 0;
+            }
+            catch (UnauthorizedAccessException) { }
         if (OperatingSystem.IsWindows())
         {
+            WindowsPointer.Restore(true);       // in case an earlier run was killed with the arrow still swapped
             AppDomain.CurrentDomain.UnhandledException += (_, _) => WindowsPointer.Restore(true); AppDomain.CurrentDomain.ProcessExit += (_, _) => WindowsPointer.Restore();
             Process.Start(new ProcessStartInfo(Exe, "--guard " + Environment.ProcessId) { UseShellExecute = false }).Dispose();
         }
-        if (!testing) new Thread(Wait) { IsBackground = true, Name = "second start" }.Start();
         return AppBuilder.Configure<App>().UsePlatformDetect().With(new X11PlatformOptions { WmClass = "cat-cursor" }).With(new FontManagerOptions { DefaultFamilyName = "avares://cat-cursor/Fonts#Figtree Medium" }).StartWithClassicDesktopLifetime(Args, ShutdownMode.OnExplicitShutdown);
     }
     /// Starting the program again opens the window of the one that is running.
-    static void Wait()
+    public static void Wait()
     {
         try { while (true) { using var s = new NamedPipeServerStream(Pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly); s.WaitForConnection(); Dispatcher.UIThread.Post(() => App.Me?.OpenWindow()); } }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Note(e); }
@@ -60,7 +70,8 @@ static class Program
     static int Guard(int pid)
     {
         try { using var p = Process.GetProcessById(pid); p.WaitForExit(); } catch (ArgumentException) { }
-        Thread.Sleep(150); if (!Directory.GetFiles(@"\\.\pipe\").Any(p => p.EndsWith(@"\" + Pipe))) WindowsPointer.Restore(true); return 0;     // unless it was started anew
+        Thread.Sleep(150); bool anew = false; try { anew = Directory.GetFiles(@"\\.\pipe\").Any(p => p.EndsWith(@"\" + Pipe)); } catch (Exception e) when (e is IOException || e is ArgumentException || e is UnauthorizedAccessException) { }
+        if (!anew) WindowsPointer.Restore(true); return 0;       // a new start has already done it
     }
 
     static void Note(Exception e) { try { File.AppendAllText(Path.Combine(Store.Folder, "errors.txt"), DateTime.Now + " " + e + "\n\n"); } catch (IOException) { } }
@@ -74,7 +85,7 @@ static class Program
 sealed class App : Application
 {
     public static App Me; public Model model; public Overlay overlay; public Window window; public int tab;
-    IClassicDesktopStyleApplicationLifetime life; TrayIcon tray; NativeMenuItem onOff, yarn, sounds; NativeMenu styles; string drawn, listed;
+    IClassicDesktopStyleApplicationLifetime life; TrayIcon tray; NativeMenuItem onOff, yarn, sounds; NativeMenu styles; string drawn, listed; readonly System.Collections.Generic.List<PosixSignalRegistration> signals = new();
 
     public override void Initialize() { Styles.Add(new FluentTheme()); Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude((Uri)null) { Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml") }); RequestedThemeVariant = ThemeVariant.Light; Name = "Cat Cursor"; Resources["SystemAccentColor"] = Ui.Gold.Color; }
     public override void OnFrameworkInitializationCompleted()
@@ -82,6 +93,8 @@ sealed class App : Application
         Me = this; life = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime; model = new Model(); overlay = new Overlay(model);
         model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); Refresh(); }; model.Changed += Refresh; overlay.Changed += () => Dispatcher.UIThread.Post(Refresh);
         life.Exit += (_, _) => { overlay.Stop(); model.Save(); }; life.ShutdownRequested += (_, _) => { overlay.Stop(); model.Save(); };
+        if (Program.After("--uitest") == null) new Thread(Program.Wait) { IsBackground = true, Name = "second start" }.Start();
+        if (OperatingSystem.IsLinux()) foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP }) signals.Add(PosixSignalRegistration.Create(signal, c => { c.Cancel = true; Dispatcher.UIThread.Post(() => life.Shutdown()); }));     // signing out, or being told to stop
         MakeTray(); Action flip = () => Dispatcher.UIThread.Post(() => model.Toggle(!model.set.enabled)); if (OperatingSystem.IsWindows()) WindowsDesktop.Hotkey(flip); else LinuxDesktop.Hotkey(flip);
         if (model.set.enabled) overlay.Start();
         if (Program.After("--tab") is string t) tab = int.Parse(t);

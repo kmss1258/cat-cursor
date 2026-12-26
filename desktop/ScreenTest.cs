@@ -5,7 +5,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Linq;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 
 /// Moves the real pointer and presses real buttons, so run it only on a machine nobody is using.
 abstract class Hands
@@ -18,6 +21,7 @@ abstract class Hands
     public abstract void Type();
     public abstract (int x, int y) At();
     public abstract long Pointer();                         // changes when the arrow is swapped
+    public virtual bool Dotted => true;                     // the middle of the dot is really on the screen
     public abstract void Shot(string path);
 }
 sealed class WindowsHands : Hands
@@ -47,6 +51,7 @@ sealed unsafe class LinuxHands : Hands
     public override (int x, int y) At() { X.XQueryPointer(d, root, out _, out _, out int x, out int y, out _, out _, out _); return (x, y); }
     /// The dot is a window here, so what counts is the picture around the pointer.
     public override long Pointer() { var (x, y) = At(); using var s = Grab(x - 5, y - 5, 10, 10); long n = 0; for (int i = 0; i < 100; i++) n = n * 31 + ((uint*)s.bits)[i]; return n; }
+    public override bool Dotted { get { var (x, y) = At(); using var s = Grab(x, y, 1, 1); return *(uint*)s.bits == 0xFF404040; } }
     Surface Grab(int x, int y, int ww, int hh)
     {
         X.XSync(d, 0); var i = XGetImage(d, root, x, y, (uint)ww, (uint)hh, unchecked((nuint)(-1)), 2); var s = new Surface(ww, hh); if (i == null) return s; var from = *(byte**)(i + 4); int row = i[11];
@@ -80,18 +85,22 @@ static partial class SelfTest
 
         // Real input, sent through the system itself
         model.Select("marmalade"); model.set.size = 40; long arrow = hand.Pointer(); seen.Clear(); o = new Overlay(model) { watch = (t, s, f) => { lock (seen) seen.Add(f.anim.act); } };
-        o.Start(); Thread.Sleep(1500); long dot = hand.Pointer(); Check("the arrow turns into a dot", dot != arrow);
+        o.Start(); Thread.Sleep(1500); long dot = hand.Pointer(); Check("the arrow turns into a dot", dot != arrow && hand.Dotted);
         bool Saw(Act a) { lock (seen) return seen.Contains(a); }
         void Click(int b) { hand.Press(b, true); Thread.Sleep(60); hand.Press(b, false); Thread.Sleep(700); }
         for (int i = 0; i < 40; i++) { hand.Move((int)(hand.w * (0.3 + i * 0.01)), hand.h / 2); Thread.Sleep(15); } Thread.Sleep(900); var at = hand.At(); Check("simulated mouse moves the pointer", Math.Abs(at.x - 0.69 * hand.w) < 5, at.x); Check("follows the real pointer", Saw(Act.run) || Saw(Act.walk)); double S = o.scale;
         Check("stands at the real pointer", M.hypot(o.follower.pos.x - at.x / S, o.follower.pos.y + at.y / S) < 45, $"{o.follower.pos.x:0},{o.follower.pos.y:0} pointer {at.x},{at.y}"); hand.Shot(Path.Combine(dir, "live.png"));
         Click(1); Check("hears a left click", Saw(Act.leftPaw)); Click(3); Check("hears a right click", Saw(Act.rightPaw)); Click(2); Check("hears a middle click", Saw(Act.bothPaws));
         for (int i = 0; i < 6; i++) { hand.Scroll(); Thread.Sleep(60); } Thread.Sleep(300); Check("hears scrolling", Saw(Act.roll));
-        Thread.Sleep(900); for (int i = 0; i < 6; i++) { hand.Type(); Thread.Sleep(80); } Thread.Sleep(400); Check("steps aside while typing", o.Hidden); hand.Move(at.x - 20, at.y); Thread.Sleep(500); Check("and comes back", !o.Hidden);
+        Thread.Sleep(900); for (int i = 0; i < 6; i++) { hand.Type(); Thread.Sleep(80); } Thread.Sleep(400); Check("steps aside while typing", o.Hidden); for (int i = 1; i <= 5; i++) { hand.Move(at.x - i, at.y); Thread.Sleep(100); } Check("and comes back", !o.Hidden && hand.Dotted);
         o.TossYarn(); Thread.Sleep(500); Check("throws the yarn", o.HasYarn && o.failed == null); hand.Shot(Path.Combine(dir, "yarn.png")); o.ToggleYarn(); Thread.Sleep(300); Check("puts the yarn away", !o.HasYarn);
         hand.Move(200, 300); Thread.Sleep(300); o.TakeYarn(); hand.Press(1, true); Thread.Sleep(200); for (int i = 0; i < 20; i++) { hand.Move(200 + i * 10, 300); Thread.Sleep(15); } Thread.Sleep(100); var held = o.yarn.At; hand.Press(1, false); Check("the yarn can be carried", Math.Abs(held.x - 390) < 30 * S, held); o.ToggleYarn();
         model.set.hidePointer = false; Thread.Sleep(900); hand.Move(500, 500); Thread.Sleep(900); hand.Shot(Path.Combine(dir, "arrow.png"));
         if (OperatingSystem.IsWindows()) Check("shows the arrow when asked", hand.Pointer() == arrow); model.set.hidePointer = true; Thread.Sleep(500);
+
+        // Turned off and on while the graphics driver hangs: the old cat must be gone before the new one draws.
+        var who = new HashSet<int>(); int jam = 1; var hang = new Overlay(model) { watch = (t, s, f) => { if (Interlocked.Exchange(ref jam, 0) == 1) Thread.Sleep(4500); else lock (who) who.Add(Environment.CurrentManagedThreadId); } };
+        o.Stop(); hang.Start(); Thread.Sleep(400); hang.Stop(); hang.Start(); Thread.Sleep(2500); lock (who) Check("one cat at a time", who.Count == 1 && hang.failed == null, who.Count); hang.Stop(); o.Start(); Thread.Sleep(500);
 
         // What it costs, resting and running
         using var me = Process.GetCurrentProcess(); double Cost(double s, Action move) { me.Refresh(); var c = me.TotalProcessorTime; var c0 = Stopwatch.StartNew(); while (c0.Elapsed.TotalSeconds < s) { move(); Thread.Sleep(16); } me.Refresh(); return (me.TotalProcessorTime - c).TotalSeconds / c0.Elapsed.TotalSeconds * 100; }
@@ -122,6 +131,7 @@ static partial class SelfTest
             await Drag(650, 480, 500, 200); await Task.Delay(300); Check("the yarn goes out", o.HasYarn); await Shot("yarn"); o.ToggleYarn();
             await Click(635, 28); await Task.Delay(400); await Click(650, 410); await Shot("frames"); await Click(730, 28); await Task.Delay(300); await Click(685, 804); await Click(360, 620); await Click(271, 749); await Task.Delay(700); await Click(413, 694); await Shot("bones"); await Drag(420, 747, 700, 747); await Shot("slider");
             await Click(820, 28); await Task.Delay(400); m.Select("voltpaw"); await Click(150, 460); await Shot("hero"); m.Select("frog"); await Shot("emoji"); m.Select("fox"); m.Edit(x => x.fur = "3366FF"); m.Edit(x => x.name = "Blue"); var pet = Style.Surprise(); m.Add(pet); await Shot("own"); Check("own styles appear", m.custom.Count == 2 && m.Current.Key == pet.Key && m.custom[0].name == "Blue", m.Current.name);
+            m.Select("fox"); await Task.Delay(300); var box = w.page.GetVisualDescendants().OfType<TextBox>().First(); box.Focus(); for (int i = 0; i < 3; i++) { hand.Type(); await Task.Delay(150); } Check("typing a name keeps going", m.Current.name.ToLower().Count(c => c == 'a') >= 3 && box.IsKeyboardFocusWithin, m.Current.name);
             ((Studio)w.page).Side(1); await Shot("cursor"); foreach (var s in Style.Builtins) { m.Select(s.id); await Task.Delay(30); } await Task.Delay(500);
             using var me = Process.GetCurrentProcess(); for (int t = 0; t < 4; t++) { w.Go(t); Go(5, 860); await Task.Delay(2500); me.Refresh(); var c = me.TotalProcessorTime; await Task.Delay(3000); me.Refresh(); Check($"cost of tab {t}", true, $"{(me.TotalProcessorTime - c).TotalSeconds / 3 * 100:0}% of one core, {me.WorkingSet64 >> 20} MB"); }
             w.Close(); await Task.Delay(300); a.OpenWindow(); await Task.Delay(300); Check("opens again after closing", a.window != null); m.Toggle(false); await Task.Delay(300); m.Toggle(true); await Task.Delay(500); Check("turns off and on", o.failed == null, o.failed);

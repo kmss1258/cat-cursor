@@ -7,7 +7,7 @@ using System.Threading;
 /// The cat on the screen. Runs on its own thread, so a busy window never makes it stutter.
 sealed class Overlay
 {
-    readonly Model model; Thread thread; volatile bool stop;
+    readonly Model model; Thread thread, last; volatile object run;
     readonly ConcurrentQueue<Action> todo = new ConcurrentQueue<Action>(); readonly List<(double at, Action go)> later = new List<(double, Action)>();
     public Follower follower; public Yarn yarn; double now, busyUntil, extraScroll; public double scale = 1; float? said;
     public const double LoadTime = 3.6;                 // how long the "Load" demo waits
@@ -23,11 +23,12 @@ sealed class Overlay
     public void Start()
     {
         if (thread != null) return;
-        stop = false; todo.Clear(); later.Clear(); thread = new Thread(() => { try { Loop(); } catch (Exception e) { failed = e; Program.Oops(e); } }) { IsBackground = true, Name = "cat" };
+        var me = run = new object(); var old = last; todo.Clear();      // one that is slow to end is waited for, never joined by a second
+        thread = last = new Thread(() => { old?.Join(); old = null; if (run != me) return; later.Clear(); try { Loop(me); } catch (Exception e) { failed = e; Program.Oops(e); } }) { IsBackground = true, Name = "cat" };
         if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }
-    public void Stop() { if (thread == null) return; stop = true; if (Thread.CurrentThread != thread) thread.Join(3000); thread = null; HasYarn = false; loud = null; Doing = Act.idle; Changed?.Invoke(); }
+    public void Stop() { if (thread == null) return; run = null; if (Thread.CurrentThread != thread) thread.Join(3000); thread = null; HasYarn = false; loud = null; Doing = Act.idle; Changed?.Invoke(); }
     public void ToggleYarn() => todo.Enqueue(() => { if (yarn.Present) yarn.Remove(); else yarn.Toss(); });
     public void TossYarn() => todo.Enqueue(() => yarn.Toss());
     /// Picked up from the playground: already in the hand.
@@ -47,15 +48,15 @@ sealed class Overlay
     })));
     float? volume;
 
-    void Loop()
+    void Loop(object me)
     {
         using var desk = Desktop.Open(); desk.Listen(true); double S = desk.Scale, before = 0, slow = 1, raise = 0, fade = 1, scripted = 0, loudAt = 0; bool typing = false; (Act, bool, float?) told = default;
-        using var trail = desk.Layer(); using var win = desk.Layer(); yarn = new Yarn(desk); follower = new Follower(); var powers = new Powers(); bool lit = false;
+        using var trail = desk.Layer(); using var win = desk.Layer(); yarn = new Yarn(desk); follower = new Follower(); var powers = new Powers(); bool lit = false, blank = false;
         follower.jump(new P2(desk.x / S + 60, -desk.y / S + 30)); win.Canvas(8, 8).Clear(); win.Present(desk.x, desk.y, 0); win.Show(true);
         volume = desk.Volume; said = null; busyUntil = extraScroll = 0; desk.Forget(); var pointer = (Arrow)(-1); var clock = Stopwatch.StartNew();
         try
         {
-            while (!stop)
+            while (run == me)
             {
                 now = clock.Elapsed.TotalSeconds; double dt = Math.Clamp(now - before, 0.001, 0.05); before = now; slow += dt; raise += dt;
                 while (todo.TryDequeue(out var job)) job();
@@ -89,14 +90,14 @@ sealed class Overlay
                 if (raise > 2) { raise = 0; if (lit) trail.Raise(); win.Raise(); }
 
                 Hidden = typing; scale = S; fade += ((typing || away ? 0 : 1) - fade) * (1 - Math.Exp(-10 * dt)); double alpha = fade * model.set.opacity;
-                double z = S * k * follower.shrink, x0 = follower.pos.x * S - Rig.OriginX * z, y0 = -follower.pos.y * S + Rig.OriginY * z;
+                bool heavy = false; double z = S * k * follower.shrink, x0 = follower.pos.x * S - Rig.OriginX * z, y0 = -follower.pos.y * S + Rig.OriginY * z;
                 int l = (int)Math.Floor(x0), bottom = (int)Math.Ceiling(y0), w = (int)Math.Ceiling(Rig.CanvasW * z) + 1, h = (int)Math.Ceiling(Rig.CanvasH * z) + 1;
                 if (fade > 0.01 || script != null)
                 {
                     var c = win.Canvas(w, h); Still.Live(c, follower.anim, style, (float)z, (float)((l - x0) / z), (float)((y0 - bottom) / z));
-                    win.Present(l, bottom - h, alpha); watch?.Invoke(scripted, c, follower);
+                    heavy = c.Heavy; blank = false; win.Present(l, bottom - h, alpha); watch?.Invoke(scripted, c, follower);
                 }
-                else if (win.Canvas(8, 8) is Surface none) { none.Clear(); win.Present(l, bottom - h, 0); }
+                else if (!blank) { blank = true; win.Canvas(8, 8).Clear(); win.Present(l, bottom - h, 0); }
 
                 // The trail lies behind the hero, in a window just large enough for it.
                 double q = k * follower.shrink, g = follower.anim.heading; powers.Step(dt, style, follower.pos, q, act, follower.cue, new P2(follower.pos.x + Math.Cos(g) * 33 * q, follower.pos.y + Math.Sin(g) * 33 * 0.42 * q), quiet: alpha < 0.25);
@@ -117,7 +118,8 @@ sealed class Overlay
                 bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !yarn.Moving && !lit;
                 if (script != null) Thread.Sleep(8);
                 else if (act == Act.sleep && follower.idle > 45 || fade < 0.01) Thread.Sleep(55);
-                else if (quiet) Thread.Sleep(26);
+                else if (quiet) Thread.Sleep(heavy ? 60 : 30);
+                    else if (heavy) Thread.Sleep(20);
                 else desk.NextFrame();
             }
         }
@@ -149,7 +151,7 @@ sealed class Yarn
     {
         if (win == null) return;
         if (gone) { Remove(); return; }
-        double px = (desk.x - lx) / dt, py = (desk.y - ly) / dt, r = R * S; lx = desk.x; ly = desk.y; bool was = Moving;
+        double px = (desk.x - lx) / dt, py = (desk.y - ly) / dt, r = R * S; lx = desk.x; ly = desk.y; bool was = Moving; var at = (x, y);
         if (grabbed)
         {
             if (held) { vx += (px - vx) * 0.35; vy += (py - vy) * 0.35; spin += (desk.x - x) / r; x = desk.x; y = desk.y; }
@@ -165,7 +167,7 @@ sealed class Yarn
             if (x < b.l + r) { x = b.l + r; vx = Math.Abs(vx) * 0.7; } if (x > b.r - r) { x = b.r - r; vx = -Math.Abs(vx) * 0.7; }
             if (y < b.t + r) { y = b.t + r; vy = Math.Abs(vy) * 0.7; } if (y > b.b - r) { y = b.b - r; vy = -Math.Abs(vy) * 0.7; }
         }
-        if (Moving || was) Paint();
+        if (Moving || was || at != (x, y)) Paint();
     }
     void Paint() { int n = (int)(64 * S); var c = win.Canvas(n, n); c.Clear(); Draw(c, (float)S, spin); win.Present((int)(x - n / 2.0), (int)(y - n / 2.0), 1); }
 

@@ -64,7 +64,7 @@ sealed class Reel : LiveView
     protected override void Step(double dt)
     {
         player.Tick(dt); var now = (player.act, player.Moment, player.heading, player.bones, model.Current, Bounds.Size, TopLevel.GetTopLevel(this).Bounds.Width);
-        if (now != drawn) { drawn = now; Redraw(); }        // paused or slowed down: the same picture need not be drawn again
+        if (Ready(dt) && now != drawn) { drawn = now; Redraw(); }        // paused or slowed down: the same picture need not be drawn again
     }
     protected override void Paint(Surface s, float scale) => Still.Live(s, player.anim, model.Current, scale, bones: player.bones);
 }
@@ -147,12 +147,13 @@ sealed class Badge : Control
     }
 }
 
-/// The gold discs under whichever picture of each move is being played right now.
-sealed class Discs : Moving
+/// The gold disc under whichever picture of a move is being played right now. Small, so that little of the window is drawn again when it moves on.
+sealed class Disc : Moving
 {
-    readonly (Act act, Point[] at)[] rows; readonly double scale; readonly int[] now; double clock; public Discs(double scale, params (Act, Point[])[] rows) { this.scale = scale; this.rows = rows; now = new int[rows.Length]; }
-    protected override void Step(double dt) { clock += dt; bool moved = false; for (int i = 0; i < rows.Length; i++) { double s = rows[i].act.Seconds(); int n = rows[i].at.Length, k = (int)(clock / s % 1 * n); if (k != now[i]) { now[i] = k; moved = true; } } if (moved) InvalidateVisual(); }
-    public override void Render(DrawingContext c) { for (int i = 0; i < rows.Length; i++) c.DrawEllipse(Ui.Gold, null, rows[i].at[now[i]], 31 * scale, 10.5 * scale); }
+    readonly double secs; readonly Point[] at; readonly TranslateTransform move = new(); double clock;
+    public Disc(Act a, Point[] at) { secs = a.Seconds(); this.at = at; RenderTransform = move; }
+    protected override void Step(double dt) { clock += dt; var p = at[(int)(clock / secs % 1 * at.Length)] - at[0]; if (move.X != p.X || move.Y != p.Y) (move.X, move.Y) = (p.X, p.Y); }
+    public override void Render(DrawingContext c) => c.DrawEllipse(Ui.Gold, null, new Rect(Bounds.Size));
 }
 
 sealed class SpriteSheet : Screen
@@ -160,10 +161,11 @@ sealed class SpriteSheet : Screen
     readonly List<(Image i, Act a, int n, float s)> pictures = new();
     public SpriteSheet(App a) : base(a) => All();
     void Picture(Act a, int n, double x, double y, float s) => pictures.Add((Feet(new Image(), x, y, s), a, n, s));
+    void Under(Act a, Point[] at, double s) => Put(new Disc(a, at), at[0].X, at[0].Y, 62 * s, 21 * s);
     void All()
     {
         Children.Clear(); pictures.Clear(); double X(int i) => i % 2 == 0 ? 18 : 440; double Y(int i) => 59 + 101.5 * (i / 2); var over = Put(new Border { Background = Ui.Rail, IsVisible = false }, 0, 0, 422, 100);
-        Put(new Discs(0.86, Reels.Reel.Select((a, i) => (a, Enumerable.Range(0, 4).Select(n => new Point(X(i) + 47 + 106 * n, Y(i) + 77)).ToArray())).ToArray()), 440, 440, 880, 880);
+        for (int i = 0; i < Reels.Reel.Length; i++) Under(Reels.Reel[i], Enumerable.Range(0, 4).Select(n => new Point(X(i) + 47 + 106 * n, Y(i) + 77)).ToArray(), 0.86);
         for (int k = 0; k < Reels.Reel.Length; k++)
         {
             int i = k; var a = Reels.Reel[i]; double x = X(i), y = Y(i); Put(Ui.Text(a.Label(), 11.5, 700), x + 11, y + 3, anchor: 0); for (int n = 0; n < 4; n++) Picture(a, n * a.Frames() / 4 + a.Frames() / 8, x + 47 + 106 * n, y + 81, 0.53f);
@@ -174,7 +176,7 @@ sealed class SpriteSheet : Screen
     void One(Act a)
     {
         Children.Clear(); pictures.Clear(); Put(Ui.Text(a.Label(), 16.5, 700), 18, 74, anchor: 0); Put(new Pill("All animations", All, 38, 15.2, 12.5), 867, 74, anchor: 1); var at = Enumerable.Range(0, 16).Select(n => new Point(118 + 213 * (n % 4), 260 + 191 * (n / 4))).ToArray();
-        Put(new Discs(1.38, (a, at.Select(p => p - new Point(0, 6)).ToArray())), 440, 440, 880, 880); for (int n = 0; n < 16; n++) Picture(a, n * a.Frames() / 16, at[n].X, at[n].Y, 0.86f); Styled();
+        Under(a, at.Select(p => p - new Point(0, 6)).ToArray(), 1.38); for (int n = 0; n < 16; n++) Picture(a, n * a.Frames() / 16, at[n].X, at[n].Y, 0.86f); Styled();
     }
     public override void Styled() { foreach (var (i, a, n, s) in pictures) i.Frame(model.Current, a, n, s); }
 }

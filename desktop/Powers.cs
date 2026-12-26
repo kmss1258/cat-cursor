@@ -67,7 +67,7 @@ sealed class Powers
             }
         }
         // Lightning: the path just run, redrawn with new kinks many times a second.
-        if (clock - strandAt > 0.045) { strandAt = clock; strands = Enumerable.Range(0, 4).Select(_ => Enumerable.Range(0, 64).Select(i => R(-1, 1)).ToArray()).ToArray(); }
+        if (power == Power.lightning && clock - strandAt > 0.045) { strandAt = clock; strands = Enumerable.Range(0, 4).Select(_ => Enumerable.Range(0, 64).Select(i => R(-1, 1)).ToArray()).ToArray(); }
 
         // Tapping lets the power out.
         if (cue == Act.leftPaw || cue == Act.rightPaw || cue == Act.bothPaws) Burst(paw, k, main, second, cue == Act.bothPaws ? 1.5 : 1, feet.y);

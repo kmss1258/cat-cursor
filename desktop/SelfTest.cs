@@ -17,6 +17,19 @@ static partial class SelfTest
     static Follower Fresh() { var f = new Follower { size = 0.72 }; f.jump(new P2(500, 500)); Go(1.5, f, (t, i) => At(500, 500)); return f; }
     static List<Act> Cues(double secs, Func<double, int, MouseSample> g) { var f = Fresh(); var l = new List<Act>(); for (int i = 0; i < (int)(secs * 60); i++) { f.step(1 / 60.0, g(i / 60.0, i)); if (f.cue is Act a) l.Add(a); } return l; }
 
+    /// How long one picture takes, and how much processor time that costs. Opens no window.
+    public static void Bench()
+    {
+        Console.WriteLine(Renderer.Shared.Name); using var me = Process.GetCurrentProcess();
+        foreach (var name in new[] { "marmalade", "voltpaw" }) foreach (float scale in new[] { 0.45f, 0.72f, 1.4f, 2.8f })
+        {
+            var s = Style.Builtins.First(x => x.id == name); using var to = new Surface((int)(Rig.CanvasW * scale) + 1, (int)(Rig.CanvasH * scale) + 1); var a = new Animator { gait = 1.6f }; a.play(Act.walk); int n = 0;
+            for (; n < 10; n++) Still.Live(to, a, s, scale);
+            me.Refresh(); var c = me.TotalProcessorTime; var w = Stopwatch.StartNew(); for (n = 0; w.ElapsedMilliseconds < 1200; n++) { a.step(1 / 60f); Still.Live(to, a, s, scale); } w.Stop(); me.Refresh();
+            Console.WriteLine($"{name,-10} x{scale:0.00}  {w.Elapsed.TotalMilliseconds / n:0.00} ms a picture, {(me.TotalProcessorTime - c).TotalMilliseconds / n:0.00} ms of processor time");
+        }
+    }
+
     public static bool Logic(string path)
     {
         var f = Fresh(); Check("settles to idle", f.anim.act == Act.idle, f.anim.act);

@@ -18,6 +18,8 @@ float cone(float2 p, float2 a, float2 b, float ra, float rb) {
 }
 float smin(float a, float b, float k) { if (k < .01) return min(a, b); float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * .25; }
 float cover(float d, float aa) { return clamp(.5 - d / aa, 0.0, 1.0); }
+// How far outside the box around a bone a point is. Cheaper than the distance, and never more than it.
+float outside(float2 p, float2 a, float2 b, float r) { float2 d = max(min(a, b) - p, p - max(a, b)); return max(d.x, d.y) - r; }
 float hash(float2 p) { return frac(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
 
 float4 shade(float2 at) {
@@ -27,7 +29,11 @@ float4 shade(float2 at) {
     float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
     [loop] for (int i = 0; i < n; i++) {
-        Prim q = pr[i];
+        Prim q = pr[i]; float r0 = max(q.a.w, q.b.w);
+        // The shadow lies on the ground, so it is as squashed as the ground is.
+        float2 gy = float2(1, 2.1);
+        [branch] if (outside(p * gy, q.sh.xy * gy, q.sh.zw * gy, r0) < 20) { float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85); S = smin(S, ds, 6); if (int(q.info.x) == 7) contact = min(contact, ds); }
+        [branch] if (outside(p, q.a.xy, q.b.xy, r0) < 20) {
         float d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
         D = smin(D, d, q.up.w);
         float2 ba = q.b.xy - q.a.xy; float t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
@@ -42,9 +48,7 @@ float4 shade(float2 at) {
         if (part == 2) { if (d < dh) { dh = d; headZ = z; } }
         if ((part == 4 || part == 6) && d > 0 && d < dl) { dl = d; legZ = z; }
         if (part == 8) { if (q.info.w > 0) dEar = min(dEar, d); else dEar2 = min(dEar2, d); }
-        // The shadow lies on the ground, so it is as squashed as the ground is.
-        float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
-        S = smin(S, ds, 6); if (part == 7) contact = min(contact, ds);
+        }
     }
     if (best < -9e3) { win = near; wt = nt; }
     Prim w = pr[win];

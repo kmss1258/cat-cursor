@@ -12,6 +12,7 @@ sealed unsafe class Direct3D : Renderer
     [StructLayout(LayoutKind.Sequential)] struct Tex2D { public int w, h, mips, array, format, sampleCount, sampleQuality, usage, bind, cpu, misc; }
     [StructLayout(LayoutKind.Sequential)] struct Buf { public int size, usage, bind, cpu, misc, stride; }
     [StructLayout(LayoutKind.Sequential)] struct Mapped { public IntPtr data; public int row, depth; }
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int l, t, front, r, b, back; }
     [StructLayout(LayoutKind.Sequential)] struct Viewport { public float x, y, w, h, min, max; }
 
     [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int type, IntPtr sw, uint flags, IntPtr levels, uint nLevels, uint sdk, out IntPtr dev, out int level, out IntPtr ctx);
@@ -63,20 +64,24 @@ sealed unsafe class Direct3D : Renderer
             t = new Target { w = w, h = h }; IntPtr p;
             var make = (delegate* unmanaged[Stdcall]<IntPtr, Tex2D*, IntPtr, IntPtr*, int>)Fn(dev, 5);
             var d = new Tex2D { w = w, h = h, mips = 1, array = 1, format = 87, sampleCount = 1, bind = 0x20 };       // BGRA, render target
+            try
+            {
             Ok(make(dev, &d, IntPtr.Zero, &p), "Texture"); t.tex = p;
             d.usage = 3; d.bind = 0; d.cpu = 0x20000;                                                                  // staging, readable
             Ok(make(dev, &d, IntPtr.Zero, &p), "Readback texture"); t.staging = p;
             Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr*, int>)Fn(dev, 9))(dev, t.tex, IntPtr.Zero, &p), "Render target"); t.rtv = p;
+            }
+            catch { Free(t); throw; }
             targets.Add(t);
         }
         t.used = ++clock; return t;
     }
 
-    protected override void Draw(Uniforms u, Prim[] pr, Surface to)
+    protected override void Draw(Uniforms u, Prim[] pr, Surface to, int x, int y, int w, int h)
     {
-        lock (this) if (!Try(u, pr, to)) { Reset(); if (!Try(u, pr, to)) throw new InvalidOperationException("The graphics driver stopped responding"); }
+        lock (this) if (!Try(u, pr, to, x, y, w, h)) { Reset(); if (!Try(u, pr, to, x, y, w, h)) throw new InvalidOperationException("The graphics driver stopped responding"); }
     }
-    bool Try(Uniforms u, Prim[] prims, Surface to)
+    bool Try(Uniforms u, Prim[] prims, Surface to, int x, int y, int w, int h)
     {
         fixed (Prim* pr = prims)
         {
@@ -84,7 +89,7 @@ sealed unsafe class Direct3D : Renderer
             var update = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr, void*, uint, uint, void>)Fn(ctx, 48);
             update(ctx, cbU, 0, IntPtr.Zero, &u, 0, 0); update(ctx, cbP, 0, IntPtr.Zero, pr, 0, 0);
             IntPtr rtv = t.rtv; IntPtr* cbs = stackalloc IntPtr[2]; cbs[0] = cbU; cbs[1] = cbP;
-            var v = new Viewport { w = to.w, h = to.h, max = 1 };
+            var v = new Viewport { x = x, y = y, w = w, h = h, max = 1 };
             ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Fn(ctx, 33))(ctx, 1, &rtv, IntPtr.Zero);
             ((delegate* unmanaged[Stdcall]<IntPtr, uint, Viewport*, void>)Fn(ctx, 44))(ctx, 1, &v);
             ((delegate* unmanaged[Stdcall]<IntPtr, int, void>)Fn(ctx, 24))(ctx, 4);
@@ -92,10 +97,10 @@ sealed unsafe class Direct3D : Renderer
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, void>)Fn(ctx, 9))(ctx, ps, IntPtr.Zero, 0);
             ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)Fn(ctx, 16))(ctx, 0, 2, cbs);
             ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>)Fn(ctx, 13))(ctx, 3, 0);
-            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Fn(ctx, 47))(ctx, t.staging, t.tex);
+            var part = new Box { l = x, t = y, r = x + w, b = y + h, back = 1 }; ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, int, int, IntPtr, uint, Box*, void>)Fn(ctx, 46))(ctx, t.staging, 0, x, y, 0, t.tex, 0, &part);
             Mapped m;
             if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Fn(ctx, 14))(ctx, t.staging, 0, 1, 0, &m) < 0) return false;
-            for (int y = 0; y < to.h; y++) System.Buffer.MemoryCopy((byte*)m.data + y * m.row, (byte*)to.bits + y * to.w * 4, to.w * 4, to.w * 4);
+            for (int i = y; i < y + h; i++) System.Buffer.MemoryCopy((byte*)m.data + i * m.row + x * 4, (byte*)to.bits + (i * to.w + x) * 4, w * 4, w * 4);
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Fn(ctx, 15))(ctx, t.staging, 0);
             return true;
         }

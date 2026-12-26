@@ -6,6 +6,8 @@ using SkiaSharp;
 sealed unsafe class Surface : IDisposable
 {
     public readonly int w, h; public readonly IntPtr bits; public readonly SKCanvas g;
+    /// Average milliseconds a drawing of the cat on this surface takes. Without a graphics card it is a lot, and then fewer are made.
+    public double cost; public bool Heavy => cost > 5;
     readonly SKSurface skia; readonly SKImageInfo info;
     public Surface(int w, int h)
     {

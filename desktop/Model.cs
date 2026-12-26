@@ -9,7 +9,7 @@ using Microsoft.Win32;
 static class Store
 {
     /// Tests set CATCURSOR_DIR and get their own settings, so they never touch the real ones.
-    public static readonly string Folder = Environment.GetEnvironmentVariable("CATCURSOR_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Cat Cursor");
+    public static readonly string Own = Environment.GetEnvironmentVariable("CATCURSOR_DIR"), Folder = Own ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Cat Cursor");
     public static readonly JsonSerializerOptions Options = new JsonSerializerOptions { IncludeFields = true };
     static Store() { Directory.CreateDirectory(Folder); }
     public static void Write(string name, object o)
@@ -55,14 +55,14 @@ sealed class Model
     {
         var old = now; var s = old.Copy(); change(s);
         if (s.Key == old.Key) return;
-        if (s.IsBuiltin) { s.id = NewId(); if (s.name == old.name) s.name = "My " + old.name; custom.Add(s); set.selected = s.id; }
-        else { int i = custom.FindIndex(x => x.id == s.id); if (i < 0) return; custom[i] = s; }
+        if (s.IsBuiltin) { s.id = NewId(); if (s.name == old.name) s.name = "My " + old.name; lock (custom) custom.Add(s); set.selected = s.id; }
+        else { int i = custom.FindIndex(x => x.id == s.id); if (i < 0) return; lock (custom) custom[i] = s; }
         Touch();
     }
     static string NewId() => Guid.NewGuid().ToString().ToUpperInvariant();
-    public void Add(Style s) { custom.Add(s); Select(s.id); }
+    public void Add(Style s) { lock (custom) custom.Add(s); Select(s.id); }
     public void Duplicate() { var s = now.Copy(); s.id = NewId(); s.name = "My " + s.name.Replace("My ", ""); Add(s); }
-    public void Remove(Style s) { custom.RemoveAll(x => x.id == s.id); if (set.selected == s.id) set.selected = "midnight"; Touch(); }
+    public void Remove(Style s) { lock (custom) custom.RemoveAll(x => x.id == s.id); if (set.selected == s.id) set.selected = "midnight"; Touch(); }
     public void UsePicture(string file) { string n = NewId() + Path.GetExtension(file); File.Copy(file, Path.Combine(Store.Folder, n)); Edit(s => { s.animal = Animal.picture; s.imageFile = n; }); }
 
     public void Toggle(bool on) { if (set.enabled == on) return; set.enabled = on; SaveSoon(); Toggled?.Invoke(); }
@@ -75,14 +75,15 @@ sealed class Model
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }        // disk full or locked: try again at the next change
     }
 
+    static readonly string Entry = Store.Own == null ? "Cat Cursor" : "Cat Cursor test";       // tests leave the real entry alone
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    static readonly string Autostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "autostart", "cat-cursor.desktop");
+    static readonly string Autostart = Path.Combine(Store.Own ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "autostart", "cat-cursor.desktop");
     public bool AtLogin
     {
         get
         {
             if (!OperatingSystem.IsWindows()) return File.Exists(Autostart);
-            using var k = Registry.CurrentUser.OpenSubKey(Run); return k?.GetValue("Cat Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0;
+            using var k = Registry.CurrentUser.OpenSubKey(Run); return k?.GetValue(Entry) is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0;
         }
         set
         {
@@ -92,7 +93,7 @@ sealed class Model
                 else File.Delete(Autostart);
                 return;
             }
-            using var k = Registry.CurrentUser.CreateSubKey(Run); if (value) k.SetValue("Cat Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Cat Cursor", false);
+            using var k = Registry.CurrentUser.CreateSubKey(Run); if (value) k.SetValue(Entry, "\"" + Program.Exe + "\" --background"); else k.DeleteValue(Entry, false);
         }
     }
 }

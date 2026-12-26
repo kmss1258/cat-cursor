@@ -23,7 +23,7 @@ sealed class Stage : LiveView
     {
         dt = dt == 0 ? 1 / 60.0 : dt; anim.gait = act == Act.run ? 2.7f : 1.5f; if (anim.finished) anim.play(act, true); anim.step((float)dt);
         // The preview runs on the spot, so its trail is carried backwards instead. Canvas units here; Paint scales them.
-        double h = anim.heading, v = anim.act == Act.run ? 420 : 0; powers.Step(dt, model.Current, new P2(120, 58), 1, anim.act, cue, new P2(120 + Math.Cos(h) * 33, 58 + Math.Sin(h) * 14), new P2(-Math.Cos(h) * v, -Math.Sin(h) * v * 0.42)); cue = null; Redraw();
+        double h = anim.heading, v = anim.act == Act.run ? 420 : 0; powers.Step(dt, model.Current, new P2(120, 58), 1, anim.act, cue, new P2(120 + Math.Cos(h) * 33, 58 + Math.Sin(h) * 14), new P2(-Math.Cos(h) * v, -Math.Sin(h) * v * 0.42)); cue = null; if (Ready(dt)) Redraw();
     }
     protected override void Paint(Surface s, float scale)
     {
@@ -104,7 +104,7 @@ abstract class Form : StackPanel
         var d = new DockPanel(); var l = Label(t, w); l.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(l, Dock.Left); if (right) c.HorizontalAlignment = Layout.HorizontalAlignment.Right; c.Name(t); d.Children.Add(l); d.Children.Add(c); Children.Add(d); return c;
     }
     protected void Title(string t) { var l = Ui.Text(t, 12, 700); l.Margin = new Thickness(0, 8, 0, 0); Children.Add(l); }
-    protected void Note(string t) { var l = Ui.Text(t, 11.5, 500, Ui.Ink); l.TextWrapping = TextWrapping.Wrap; Children.Add(l); }
+    protected TextBlock Note(string t) { var l = Ui.Text(t, 11.5, 500, Ui.Ink); l.TextWrapping = TextWrapping.Wrap; Children.Add(l); return l; }
     protected void Break() => Children.Add(new Border { Height = 1, Background = Ui.Black(0.1), Margin = new Thickness(0, 4) });
     protected Slider Slide(string t, double lo, double hi, Func<double> get, Action<double> set, double w = 84)
     {
@@ -124,15 +124,15 @@ abstract class Form : StackPanel
 
 sealed class StyleForm : Form
 {
-    (Animal, Pattern, Accessory, Power, bool) built = ((Animal)(-1), 0, 0, 0, false);
+    (Animal, Pattern, Accessory, Power) built = ((Animal)(-1), 0, 0, 0);
     public StyleForm(Model m) : base(m) => Refresh();
     /// The rows depend on a few of the choices. Only when one of those changes are they made again.
-    public override void Refresh() { var s = model.Current; var want = (s.animal, s.pattern, s.accessory, s.hero, s.IsBuiltin); if (want != built) { built = want; follow.Clear(); Children.Clear(); Build(s); } base.Refresh(); }
+    public override void Refresh() { var s = model.Current; var want = (s.animal, s.pattern, s.accessory, s.hero); if (want != built) { built = want; follow.Clear(); Children.Clear(); Build(s); } base.Refresh(); }
     void Build(Style s)
     {
         void Colour(string t, Func<Style, string> get, Action<Style, string> set) => Paint(t, () => get(model.Current), v => model.Edit(x => set(x, v)));
         void Size(string t, double lo, double hi, Func<Style, float> get, Action<Style, float> set) => Slide(t, lo, hi, () => get(model.Current), v => model.Edit(x => set(x, (float)v)));
-        Write("Name", () => model.Current.name, v => model.Edit(x => x.name = v), 40); if (s.IsBuiltin) Note("Change anything to start your own copy.");
+        Write("Name", () => model.Current.name, v => model.Edit(x => x.name = v), 40); var hint = Note("Change anything to start your own copy."); follow.Add(() => hint.IsVisible = model.Current.IsBuiltin);
         Choose("Character", Style.AnimalLabels, () => (int)model.Current.animal, i => model.Edit(x => { var a = (Animal)i; if (x.word == Style.Word(x.animal)) x.word = Style.Word(a); if (a == Animal.fox) x.fluff = 2.4f; else if (x.animal == Animal.fox) x.fluff = 1; x.animal = a; }));
         if (s.animal == Animal.picture)
         {

@@ -119,20 +119,22 @@ abstract class Moving : Control
     void Tick(TimeSpan now)
     {
         if (!on) return; double dt = last == default ? 0 : Math.Clamp((now - last).TotalSeconds, 0, 0.05); last = now;
-        if (TopLevel.GetTopLevel(this) is Window { WindowState: WindowState.Minimized }) { DispatcherTimer.RunOnce(() => { if (on) Next(); }, TimeSpan.FromSeconds(0.3)); return; }
-        if (IsEffectivelyVisible) Step(dt); Next();
+        if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is Window { WindowState: WindowState.Minimized }) { DispatcherTimer.RunOnce(() => { if (on) Next(); }, TimeSpan.FromSeconds(0.1)); return; }
+        Step(dt); Next();
     }
 }
 /// A moving character, drawn at exactly as many pixels as it covers.
 abstract class LiveView : Moving
 {
-    Surface s; WriteableBitmap b;
+    Surface s; WriteableBitmap b; double rest;
+    /// Without a graphics card, a third of the time goes to drawing and the rest to everything else.
+    protected bool Ready(double dt) => (rest -= dt) <= 0;
     protected abstract void Paint(Surface s, float scale);
     protected void Redraw()
     {
         if (TopLevel.GetTopLevel(this) is not { } top || Bounds.Width < 4) return; double k = (this.TransformToVisual(top)?.M11 ?? 1) * top.RenderScaling; int w = (int)Math.Ceiling(Bounds.Width * k), h = (int)Math.Ceiling(Bounds.Height * k);
         if (s == null || s.w != w || s.h != h) { s?.Dispose(); b?.Dispose(); s = new Surface(w, h); b = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul); }
-        Paint(s, (float)(Bounds.Width * k / Rig.CanvasW));
+        Paint(s, (float)(Bounds.Width * k / Rig.CanvasW)); rest = s.Heavy ? s.cost * 0.003 : 0;
         using (var l = b.Lock()) unsafe { for (int y = 0; y < h; y++) Buffer.MemoryCopy((byte*)s.bits + y * w * 4, (byte*)l.Address + y * l.RowBytes, w * 4, w * 4); }
         InvalidateVisual();
     }

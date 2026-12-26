@@ -29,7 +29,7 @@ sealed unsafe class OpenGL : Renderer
     delegate* unmanaged<int, uint*, void> genTextures, genBuffers, genFramebuffers, genArrays, delTextures, delFramebuffers;
     delegate* unmanaged<int, uint, void> bindTexture, bindBuffer, bindFramebuffer;
     delegate* unmanaged<int, uint, uint, void> bindBase;
-    delegate* unmanaged<int, nint, void*, int, void> bufferData;
+    delegate* unmanaged<int, nint, void*, int, void> bufferData; delegate* unmanaged<int, int, void> rowLength;
     delegate* unmanaged<int, int, int, int, void> viewport;
     delegate* unmanaged<int, int, int, int, int, int, void*, void> readPixels;
 
@@ -44,10 +44,10 @@ sealed unsafe class OpenGL : Renderer
         }) { IsBackground = true, Name = "draw" }.Start();
         ready.Wait(); if (broken != null) throw new InvalidOperationException("Starting OpenGL failed: " + broken.Message, broken);
     }
-    protected override void Draw(Uniforms u, Prim[] pr, Surface to)
+    protected override void Draw(Uniforms u, Prim[] pr, Surface to, int x, int y, int w, int h)
     {
         Exception bad = null; using var done = new ManualResetEventSlim();
-        jobs.Add(() => { try { Paint(u, pr, to); } catch (Exception e) { bad = e; } finally { done.Set(); } });
+        jobs.Add(() => { try { Paint(u, pr, to, x, y, w, h); } catch (Exception e) { bad = e; } finally { done.Set(); } });
         done.Wait(); if (bad != null) throw new InvalidOperationException(bad.Message, bad);
     }
 
@@ -66,7 +66,7 @@ sealed unsafe class OpenGL : Renderer
         delTextures = (delegate* unmanaged<int, uint*, void>)F("glDeleteTextures"); delFramebuffers = (delegate* unmanaged<int, uint*, void>)F("glDeleteFramebuffers");
         bindTexture = (delegate* unmanaged<int, uint, void>)F("glBindTexture"); bindBuffer = (delegate* unmanaged<int, uint, void>)F("glBindBuffer"); bindFramebuffer = (delegate* unmanaged<int, uint, void>)F("glBindFramebuffer");
         bindBase = (delegate* unmanaged<int, uint, uint, void>)F("glBindBufferBase"); bufferData = (delegate* unmanaged<int, nint, void*, int, void>)F("glBufferData");
-        viewport = (delegate* unmanaged<int, int, int, int, void>)F("glViewport"); readPixels = (delegate* unmanaged<int, int, int, int, int, int, void*, void>)F("glReadPixels");
+        rowLength = (delegate* unmanaged<int, int, void>)F("glPixelStorei"); viewport = (delegate* unmanaged<int, int, int, int, void>)F("glViewport"); readPixels = (delegate* unmanaged<int, int, int, int, int, int, void*, void>)F("glReadPixels");
 
         uint p = ((delegate* unmanaged<uint>)F("glCreateProgram"))(), vao; var attach = (delegate* unmanaged<uint, uint, void>)F("glAttachShader");
         attach(p, Compile(0x8B31, "#version 330 core\nvoid main() { vec2 p = vec2(gl_VertexID & 2, (gl_VertexID << 1) & 2); gl_Position = vec4(p * 2 - 1, 0, 1); }"));
@@ -84,7 +84,7 @@ sealed unsafe class OpenGL : Renderer
     /// HLSL and GLSL are close enough that swapping some words does it.
     static string Translate(string s)
     {
-        s = Regex.Replace(s, @"(?m)^float4 vs\(.*$", ""); s = Regex.Replace(s, @"cbuffer (\w+) : register\(\w+\)", "layout(std140) uniform $1"); s = Regex.Replace(s, @"\[(loop|unroll)\]", "");
+        s = Regex.Replace(s, @"(?m)^float4 vs\(.*$", ""); s = Regex.Replace(s, @"cbuffer (\w+) : register\(\w+\)", "layout(std140) uniform $1"); s = Regex.Replace(s, @"\[(loop|unroll|branch)\]", "");
         s = s.Replace("float4 fs(float4 pos : SV_Position) : SV_Target", "float4 fs(float4 pos)");
         foreach (var (a, b) in new[] { ("float2", "vec2"), ("float3", "vec3"), ("float4", "vec4"), ("lerp", "mix"), ("frac", "fract"), ("atan2", "atan"), ("smoothstep", "ramp") }) s = Regex.Replace(s, @"\b" + a + @"\b", b);
         // GLSL leaves smoothstep undefined when the edges run downwards. Red and blue swap because that is how the pictures are stored.
@@ -112,12 +112,12 @@ sealed unsafe class OpenGL : Renderer
         }
         t.used = ++clock; return t;
     }
-    void Paint(Uniforms u, Prim[] pr, Surface to)
+    void Paint(Uniforms u, Prim[] pr, Surface to, int x, int y, int w, int h)
     {
-        var t = For(to.w, to.h); bindFramebuffer(0x8D40, t.fbo); viewport(0, 0, to.w, to.h);
+        var t = For(to.w, to.h); bindFramebuffer(0x8D40, t.fbo); viewport(x, y, w, h);
         bindBuffer(0x8A11, uniforms); bufferData(0x8A11, sizeof(Uniforms), &u, 0x88E0);
         fixed (Prim* p = pr) { bindBuffer(0x8A11, prims); bufferData(0x8A11, sizeof(Prim) * pr.Length, p, 0x88E0); }
         ((delegate* unmanaged<int, int, int, void>)F("glDrawArrays"))(4, 0, 3);
-        readPixels(0, 0, to.w, to.h, 0x1908, 0x1401, (void*)to.bits);       // row 0 is where the shader said y = 0, which is the top
+        rowLength(0xD02, to.w); readPixels(x, y, w, h, 0x1908, 0x1401, (uint*)to.bits + y * to.w + x);       // row 0 is where the shader said y = 0, which is the top
     }
 }

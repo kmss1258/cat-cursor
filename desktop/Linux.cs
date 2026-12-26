@@ -13,7 +13,6 @@ static unsafe class X
     const string L = "libX11.so.6", F = "libXfixes.so.3", I = "libXi.so.6", S = "libXss.so.1", T = "libXtst.so.6";
     [StructLayout(LayoutKind.Sequential)] public struct VISUAL { public IntPtr visual; public nint id; public int screen, depth, cls; public nuint red, green, blue; public int colormap, bits; }
     [StructLayout(LayoutKind.Sequential)] public struct ATTRS { public nint backPixmap; public nuint back; public nint borderPixmap; public nuint border; public int bitGravity, winGravity, store; public nuint planes, pixel; public int saveUnder; public nint events, dont; public int overrideRedirect; public nint colormap, cursor; }
-    [StructLayout(LayoutKind.Sequential)] public struct WINDOW { public int x, y, w, h, border, depth; public IntPtr visual; public nint root; public int cls, bitGravity, winGravity, store; public nuint planes, pixel; public int saveUnder; public nint colormap; public int installed, map; public nint all, your, dont; public int overrideRedirect; public IntPtr screen; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public short x, y; public ushort w, h; }
     [StructLayout(LayoutKind.Sequential)] public struct COOKIE { public int type; public nuint serial; public int sent; public IntPtr display; public int extension, evtype; public uint cookie; public IntPtr data; }
     [StructLayout(LayoutKind.Sequential)] public struct RAW { public int type; public nuint serial; public int sent; public IntPtr display; public int extension, evtype; public nuint time; public int device, source, detail, flags; }
@@ -55,8 +54,7 @@ static unsafe class X
     [DllImport(L)] public static extern nint XGetSelectionOwner(IntPtr d, nint atom);
     [DllImport(L)] public static extern int XGetWindowProperty(IntPtr d, nint w, nint prop, nint offset, nint length, int delete, nint type, out nint real, out int format, out nuint n, out nuint after, out nint* data);
     [DllImport(L)] public static extern IntPtr XResourceManagerString(IntPtr d);
-    [DllImport(L)] public static extern int XQueryTree(IntPtr d, nint w, out nint root, out nint parent, out nint* children, out uint n);
-    [DllImport(L)] public static extern int XGetWindowAttributes(IntPtr d, nint w, out WINDOW a);
+    [DllImport(L)] public static extern int XSelectInput(IntPtr d, nint w, nint mask);
     [DllImport(L)] public static extern int XGrabKey(IntPtr d, int code, uint mods, nint w, int owner, int pointer, int keyboard);
     [DllImport(L)] public static extern byte XKeysymToKeycode(IntPtr d, nint sym);
     [DllImport(L)] public static extern IntPtr XSetErrorHandler(delegate* unmanaged<IntPtr, IntPtr, int> h);
@@ -84,7 +82,7 @@ static unsafe class X
 sealed unsafe class LinuxDesktop : Desktop
 {
     readonly IntPtr d; readonly nint root, area, menuType, popupType, windowType; readonly int screen, xi, fixes; readonly X.VISUAL deep; readonly nint colormap; readonly Dictionary<nint, LinuxLayer> layers = new(); readonly LinuxVolume volume = new();
-    readonly bool composited; bool hidden, isArrow = true, idleWorks = true; double scale = 1; ulong idle; int events; Arrow want; LinuxLayer dot; readonly HashSet<long> arrows = new();
+    readonly bool composited; bool hidden, isArrow = true, idleWorks = true; double scale = 1; ulong idle; int events; Arrow want; LinuxLayer dot; readonly HashSet<long> arrows = new(); readonly HashSet<nint> menus = new();
     static readonly string[] ArrowNames = { "left_ptr", "default", "arrow", "top_left_arrow" }, BusyNames = { "watch", "wait", "left_ptr_watch", "progress", "half-busy" };
 
     public LinuxDesktop()
@@ -97,17 +95,17 @@ sealed unsafe class LinuxDesktop : Desktop
         int major = 5, minor = 0; X.XFixesQueryVersion(d, ref major, ref minor); X.XQueryExtension(d, "XFIXES", out _, out fixes, out _); X.XFixesSelectCursorInput(d, root, 1);
         major = 2; minor = 2; if (X.XQueryExtension(d, "XInputExtension", out xi, out _, out _) == 0 || X.XIQueryVersion(d, ref major, ref minor) != 0) throw new InvalidOperationException("The X server is too old: it has no XInput 2");
         // Raw button presses and movement of the mouse, wherever it is. Keys are not asked for.
-        byte* mask = stackalloc byte[4]; mask[1] = 1 << 7; mask[2] = 1 << 1; var m = new X.MASK { device = 1, length = 4, mask = mask }; X.XISelectEvents(d, root, &m, 1);
+        X.XSelectInput(d, root, 1 << 19); byte* mask = stackalloc byte[4]; mask[1] = 1 << 7; mask[2] = 1 << 1; var m = new X.MASK { device = 1, length = 4, mask = mask }; X.XISelectEvents(d, root, &m, 1);
         Match(IntPtr.Zero != X.XResourceManagerString(d) ? Marshal.PtrToStringUTF8(X.XResourceManagerString(d)) : ""); Look();
     }
     void Match(string res) { var m = Regex.Match(res, @"Xft\.dpi:\s*([\d.]+)"); if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 48) scale = v / 96; }
 
     sealed class LinuxLayer : Layer
     {
-        readonly LinuxDesktop o; public readonly nint w; IntPtr gc; int ww, wh, px = int.MinValue, py; byte[] faded = Array.Empty<byte>();
+        readonly LinuxDesktop o; public readonly nint w; IntPtr gc; int ww, wh, px = int.MinValue, py; double shown; byte[] faded = Array.Empty<byte>();
         public LinuxLayer(LinuxDesktop o, bool clickable)
         {
-            this.o = o; var a = new X.ATTRS { colormap = o.colormap, overrideRedirect = 1, events = clickable ? 4 : 0 };
+            this.o = o; var a = new X.ATTRS { colormap = o.colormap, overrideRedirect = 1, events = 0x8000 | (clickable ? 4 : 0) };
             w = X.XCreateWindow(o.d, o.root, 0, 0, 1, 1, 0, 32, 1, o.deep.visual, 1 << 1 | 1 << 3 | 1 << 9 | 1 << 11 | 1 << 13, ref a); gc = X.XCreateGC(o.d, w, 0, IntPtr.Zero); X.XStoreName(o.d, w, "Cat Cursor layer");
             if (!clickable) { nint none = X.XFixesCreateRegion(o.d, null, 0); X.XFixesSetWindowShapeRegion(o.d, w, 2, 0, 0, none); X.XFixesDestroyRegion(o.d, none); }       // clicks fall through
             o.layers[w] = this;
@@ -116,7 +114,7 @@ sealed unsafe class LinuxDesktop : Desktop
         {
             if (s.w != ww || s.h != wh) { X.XMoveResizeWindow(o.d, w, x, y, (uint)(ww = s.w), (uint)(wh = s.h)); px = x; py = y; }
             else if (x != px || y != py) X.XMoveWindow(o.d, w, px = x, py = y);
-            var bits = s.bits; int n = s.w * s.h * 4, k = (int)(Math.Clamp(alpha, 0, 1) * 256);
+            var bits = s.bits; int n = s.w * s.h * 4, k = (int)Math.Round(Math.Clamp(shown = alpha, 0, 1) * 256);
             if (!o.composited) Cut();
             if (k < 256)
             {
@@ -129,6 +127,8 @@ sealed unsafe class LinuxDesktop : Desktop
                 X.XPutImage(o.d, w, gc, image, 0, 0, 0, 0, (uint)s.w, (uint)s.h); X.XFree(image); X.XFlush(o.d);
             }
         }
+        /// It has just appeared, or something no longer covers it: the X server does not remember what was there.
+        public void Again() { if (s != null && px != int.MinValue) Present(px, py, shown); }
         /// Desktops that cannot blend windows get a hard edge instead of a black box.
         void Cut()
         {
@@ -154,6 +154,9 @@ sealed unsafe class LinuxDesktop : Desktop
                 X.XFreeEventData(d, e);
             }
             else if (type == fixes + 1) Look();
+            else if (type == 12 && layers.TryGetValue(e[4], out var seen)) seen.Again();
+            else if (type == 19 && (int)e[6] != 0 && !layers.ContainsKey(e[5])) { var t = Property(e[5], windowType, 4, 1); if (t.Length > 0 && (t[0] == menuType || t[0] == popupType)) menus.Add(e[5]); }       // a menu opened
+            else if (type is 17 or 18) menus.Remove(e[5]);
             else if (type == 4 && layers.TryGetValue(e[4], out var l)) { uint b = ((uint*)e)[21]; if (b == 1) l.grab?.Invoke(); else if (b == 3) l.putAway?.Invoke(); }
         }
         X.XQueryPointer(d, root, out _, out _, out x, out y, out _, out _, out uint mask); left = (mask & 1 << 8) != 0; other = (mask & 1 << 9) != 0; right = (mask & 1 << 10) != 0;
@@ -163,18 +166,7 @@ sealed unsafe class LinuxDesktop : Desktop
                 X.IDLE i; if (X.XScreenSaverQueryInfo(d, root, &i) != 0) { ulong now = i.idle; typed = now + 5 < idle && events == 0 || typed; idle = now; }
             }
             catch (DllNotFoundException) { idleWorks = false; }
-        events = 0; if (slow) menu = MenuOpen();
-    }
-    /// Is one of the topmost windows a menu?
-    bool MenuOpen()
-    {
-        bool found = false; if (X.XQueryTree(d, root, out _, out _, out var kids, out uint n) == 0 || kids == null) return false;
-        for (int i = (int)n - 1, seen = 0; i >= 0 && seen < 8 && !found; i--)
-        {
-            if (layers.ContainsKey(kids[i]) || X.XGetWindowAttributes(d, kids[i], out var a) == 0 || a.map != 2 || a.overrideRedirect == 0) continue;
-            seen++; var t = Property(kids[i], windowType, 4, 1); found = t.Length > 0 && (t[0] == menuType || t[0] == popupType);
-        }
-        X.XFree((IntPtr)kids); return found;
+        events = 0; menu = menus.Count > 0;
     }
     nint[] Property(nint w, nint name, nint type, int n)
     {
@@ -226,7 +218,7 @@ sealed unsafe class LinuxDesktop : Desktop
 /// The speakers' volume, from the sound server's own tool. It says when something changes, so nothing is asked in vain.
 sealed class LinuxVolume : IDisposable
 {
-    volatile object now; Process watch;
+    volatile object now; Process watch; bool over;
     public float? Now => now as float?;
     public LinuxVolume()
     {
@@ -234,7 +226,7 @@ sealed class LinuxVolume : IDisposable
         {
             try
             {
-                Read(); watch = Start("subscribe"); string l; while ((l = watch.StandardOutput.ReadLine()) != null) if (l.Contains(" on sink #") || l.Contains(" on server")) Read();
+                Read(); lock (this) { if (over) return; watch = Start("subscribe"); } string l; while ((l = watch.StandardOutput.ReadLine()) != null) if (l.Contains(" on sink #") || l.Contains(" on server")) Read();
             }
             catch (Exception e) when (e is Win32Exception || e is InvalidOperationException || e is System.IO.IOException) { }       // no pactl: the cat just does not hear the volume
         }) { IsBackground = true, Name = "volume" }.Start();
@@ -247,5 +239,5 @@ sealed class LinuxVolume : IDisposable
         string name = Regex.Match(info, @"Default Sink: (\S+)").Groups[1].Value, sink = Regex.Split(sinks, @"(?m)^Sink #").FirstOrDefault(s => Regex.IsMatch(s, @"(?m)^\s*Name: " + Regex.Escape(name) + @"\s*$"));
         if (name == "" || sink == null) return null; var v = Regex.Match(sink, @"(?m)^\s*Volume:.*?(\d+)%"); return Regex.IsMatch(sink, @"(?m)^\s*Mute: yes") ? 0 : v.Success ? Math.Min(1, int.Parse(v.Groups[1].Value) / 100f) : null;
     }
-    public void Dispose() { try { watch?.Kill(); } catch (InvalidOperationException) { } watch?.Dispose(); }
+    public void Dispose() { lock (this) { over = true; try { watch?.Kill(); } catch (InvalidOperationException) { } } }
 }

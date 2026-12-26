@@ -24,6 +24,7 @@ jobs:
             $env:CATCURSOR_DIR = "$pwd\..\settings\$($t[0].Trim('-'))"; $p = Start-Process out/cat-cursor.exe -ArgumentList $t[0], "`"$($t[1])`"" -PassThru; $null = $p.Handle
             if (!$p.WaitForExit(200000)) { "$($t[0]) hung"; $p.Kill(); $bad = 1 } elseif ($p.ExitCode) { "$($t[0]) returned $($p.ExitCode)"; $bad = 1 }
           }
+          $env:CATCURSOR_DIR = "$pwd\..\settings\bench"; Start-Process out/cat-cursor.exe -ArgumentList '--bench' -RedirectStandardOutput "$s\bench.txt" -Wait
           Get-ChildItem $s -Filter *.txt | Get-Content; Get-ChildItem ../settings -Recurse -Filter errors.txt | Get-Content; exit $bad
       - name: Start it for real, then kill it
         run: |

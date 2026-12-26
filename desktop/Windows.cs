@@ -62,6 +62,7 @@ static unsafe class Native
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
 }
 
 /// A picture that Windows can draw with. Our own pictures are copied into it.
@@ -151,7 +152,7 @@ sealed unsafe class WindowsDesktop : Desktop
     public override Layer Layer(bool clickable) => new WindowsLayer(clickable);
     public override void Point(Arrow a) { if (a == Arrow.own) WindowsPointer.Restore(); else WindowsPointer.Replace(a == Arrow.dot, Scale); }
     public override void NextFrame() { if (Native.DwmFlush() != 0) System.Threading.Thread.Sleep(15); }
-    public override void Dispose() { Native.DestroyWindow(ears); windows.TryRemove(ears, out _); }
+    public override void Dispose() { Native.timeEndPeriod(1); Native.DestroyWindow(ears); windows.TryRemove(ears, out _); }
 
     /// The shortcut that turns the cat on and off from anywhere: Ctrl + Alt + Shift + C.
     public static void Hotkey(Action pressed) => new System.Threading.Thread(() =>
@@ -182,7 +183,7 @@ static unsafe class WindowsPointer
             changed = true;
         }
     }
-    public static void Restore(bool force = false) { lock (gate) { if (!changed && !force) return; Native.SystemParametersInfoW(0x57, 0, IntPtr.Zero, 0); changed = false; } }   // reload the user's own set
+    public static void Restore(bool force = false) { lock (gate) { if (!changed && !force) return; changed = !Native.SystemParametersInfoW(0x57, 0, IntPtr.Zero, 0); } }   // reload the user's own set
 
     static IntPtr Make(bool dot, float scale)
     {
