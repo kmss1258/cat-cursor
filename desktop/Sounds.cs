@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-/// Short sounds for what the cat does. The files are made by promo/sound.py and live inside the .exe.
+/// Short sounds for what the cat does. The files are made by promo/sound.py and live inside the program.
 static class Sounds
 {
     public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).ToArray();
@@ -59,7 +61,7 @@ static class Sounds
         var n = Name(a, animal); if (n == null) return;
         lock (began)    // holding a volume key must not stutter
         {
-            if (!n.StartsWith("tap") && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < 0.45) return;
+            if (!n.StartsWith("tap", StringComparison.Ordinal) && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < 0.45) return;
             if (playing >= 6) return;
             began[n] = DateTime.UtcNow; playing++;
         }
@@ -68,6 +70,7 @@ static class Sounds
     static bool Out(string n, double volume)
     {
         var w = Load(n); var f = w.f; var s = Array.ConvertAll(w.samples, x => (short)(x * volume));
+        if (!OperatingSystem.IsWindows()) return Pipe("pacat", $"--playback --latency-msec=30 --format=s16le --rate={f.rate} --channels={f.channels}", s) || Pipe("aplay", $"-q -t raw -f S16_LE -r {f.rate} -c {f.channels} -", s);
         if (waveOutOpen(out var h, -1, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) return false;      // no speakers
         var pin = GCHandle.Alloc(s, GCHandleType.Pinned); int size = Marshal.SizeOf(typeof(Header)); var hdr = Marshal.AllocHGlobal(size);
         try
@@ -79,6 +82,16 @@ static class Sounds
             return true;
         }
         finally { waveOutReset(h); waveOutUnprepareHeader(h, hdr, size); waveOutClose(h); pin.Free(); Marshal.FreeHGlobal(hdr); }
+    }
+    /// Linux: both sound systems come with a small player that reads from a pipe.
+    static bool Pipe(string player, string args, short[] s)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(player, args) { RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false });
+            p.StandardInput.BaseStream.Write(MemoryMarshal.AsBytes<short>(s)); p.StandardInput.Close(); return p.WaitForExit(8000) && p.ExitCode == 0;
+        }
+        catch (Exception e) when (e is Win32Exception || e is IOException) { return false; }      // not installed, or no speakers
     }
     /// For the tests: the sounds that are missing or empty.
     public static string[] Broken() => Names.Where(n => { try { var w = Load(n); return w.samples.Length < 1000 || w.f.bits != 16; } catch (IOException) { return true; } }).ToArray();

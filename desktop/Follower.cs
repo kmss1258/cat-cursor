@@ -5,7 +5,7 @@ using static M;
 
 struct P2 { public double x, y; public P2(double x, double y) { this.x = x; this.y = y; } }
 
-/// One frame of mouse state. The live app reads it from Windows; the self-test feeds a script. y points up.
+/// One frame of mouse state. The live app reads it from the system; the self-test feeds a script. y points up.
 struct MouseSample
 {
     public P2 p;
@@ -25,10 +25,14 @@ sealed class Follower
     public bool allowSleep = true;
     public double shrink = 1, idle, gap;
     public Act? cue;                    // set for the one frame where a move with a sound begins
+    public Act? demo;                   // a one-off move asked for by the window
     P2? last, trail, downAt;            // trail: dragged behind the pointer like a leash, so the cat faces where it is going
     double velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
-    float wanted = -2.3f; bool dragging;
+    float wanted = -2.3f; bool dragging, resting;
     readonly List<(double at, double speed)> reversals = new List<(double, double)>();
+
+    /// Straight to sleep, without the wait. Any movement ends it.
+    public void rest() { idle = Math.Max(idle, 7); nextStretch = double.PositiveInfinity; resting = true; }
 
     public void step(double dt, MouseSample m)
     {
@@ -36,7 +40,7 @@ sealed class Follower
         var from = last ?? m.p; last = m.p;
         double dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y), wasIdle = idle;
         if (moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0) idle = 0; else idle += dt;
-        if (idle < wasIdle) nextStretch = random(12, 17);
+        if (idle < wasIdle) { nextStretch = random(12, 17); resting = false; }
         shrink += ((m.small ? 0.62 : 1) - shrink) * (1 - Math.Exp(-12 * dt));
         double k = size * shrink; var act = anim.act;
 
@@ -54,6 +58,7 @@ sealed class Follower
         reversals.RemoveAll(r => clock - r.at > 1.3);
         Act? shake = null;
         if (reversals.Count >= 5 && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
+        if (demo is Act asked) { shake = asked; demo = null; }
 
         // Where to look and stand: paws just behind the pointer.
         P2 to = new P2(m.p.x - pos.x, m.p.y - pos.y); double dist = hypot(to.x, to.y);
@@ -118,8 +123,9 @@ sealed class Follower
             else anim.play(unit > (act == Act.run ? 190 : 260) ? Act.run : Act.walk);
         }
         else if (m.busy) anim.play(Act.loading);
-        else if (act == Act.sleep && idle < 0.1) anim.play(Act.wake);
-        else if (idle > 40 && allowSleep) anim.play(Act.sleep);
+        else if ((act == Act.sleep || act == Act.lie) && idle < 0.1) anim.play(Act.wake);
+        else if (resting || idle > 40 && allowSleep) anim.play(Act.sleep);
+        else if (idle > 25 && allowSleep) anim.play(Act.lie);
         else if (idle > 6) { if (idle > nextStretch) { nextStretch = idle + random(14, 24); anim.play(Act.stretch, true); } else anim.play(Act.sit); }
         else anim.play(Act.idle);
 

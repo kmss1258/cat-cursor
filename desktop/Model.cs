@@ -3,19 +3,19 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Web.Script.Serialization;
+using System.Text.Json;
 using Microsoft.Win32;
 
 static class Store
 {
     /// Tests set CATCURSOR_DIR and get their own settings, so they never touch the real ones.
     public static readonly string Folder = Environment.GetEnvironmentVariable("CATCURSOR_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Cat Cursor");
+    public static readonly JsonSerializerOptions Options = new JsonSerializerOptions { IncludeFields = true };
     static Store() { Directory.CreateDirectory(Folder); }
     public static void Write(string name, object o)
     {
         string p = Path.Combine(Folder, name), t = p + ".new";
-        File.WriteAllText(t, new JavaScriptSerializer().Serialize(o));
-        if (File.Exists(p)) File.Replace(t, p, null); else File.Move(t, p);
+        File.WriteAllText(t, JsonSerializer.Serialize(o, Options)); File.Move(t, p, true);
     }
 }
 
@@ -38,10 +38,10 @@ sealed class Model
 
     public Model()
     {
-        var js = new JavaScriptSerializer(); string s = Path.Combine(Store.Folder, "settings.json"), l = Path.Combine(Store.Folder, "styles.json");
-        try { if (File.Exists(s)) set = js.Deserialize<Settings>(File.ReadAllText(s)) ?? set; } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is IOException) { }
+        string s = Path.Combine(Store.Folder, "settings.json"), l = Path.Combine(Store.Folder, "styles.json");
+        try { if (File.Exists(s)) set = JsonSerializer.Deserialize<Settings>(File.ReadAllText(s), Store.Options) ?? set; } catch (Exception e) when (e is JsonException || e is IOException) { }
         set.size = Math.Max(36, Math.Min(150, set.size)); set.opacity = Math.Max(0.3, Math.Min(1, set.opacity)); set.soundVolume = Math.Max(0.05, Math.Min(1, set.soundVolume));
-        try { if (File.Exists(l)) custom.AddRange(js.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(l)).Select(Style.FromJson)); }
+        try { if (File.Exists(l)) using (var d = JsonDocument.Parse(File.ReadAllText(l))) custom.AddRange(d.RootElement.EnumerateArray().Select(Style.FromJson)); }
         catch (Exception e) when (!(e is OutOfMemoryException)) { custom.Clear(); try { File.Copy(l, Path.Combine(Store.Folder, "styles-unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".json")); } catch (IOException) { } }
         now = Find();
     }
@@ -76,9 +76,23 @@ sealed class Model
     }
 
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static readonly string Autostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "autostart", "cat-cursor.desktop");
     public bool AtLogin
     {
-        get { using (var k = Registry.CurrentUser.OpenSubKey(Run)) return k?.GetValue("Cat Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0; }
-        set { using (var k = Registry.CurrentUser.CreateSubKey(Run)) if (value) k.SetValue("Cat Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Cat Cursor", false); }
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return File.Exists(Autostart);
+            using var k = Registry.CurrentUser.OpenSubKey(Run); return k?.GetValue("Cat Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        set
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                if (value) { Directory.CreateDirectory(Path.GetDirectoryName(Autostart)); File.WriteAllText(Autostart, "[Desktop Entry]\nType=Application\nName=Cat Cursor\nExec=\"" + Program.Exe + "\" --background\nIcon=cat-cursor\n"); }
+                else File.Delete(Autostart);
+                return;
+            }
+            using var k = Registry.CurrentUser.CreateSubKey(Run); if (value) k.SetValue("Cat Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Cat Cursor", false);
+        }
     }
 }

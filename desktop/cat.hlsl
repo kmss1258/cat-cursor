@@ -1,4 +1,4 @@
-// The Mac shader, in HLSL.
+// The Mac shader, in HLSL. Renderer.cs rewrites it into GLSL for Linux, so keep to what both understand.
 struct Prim { float4 a, b, sh, up, info; };
 struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, lineC, inner, acc, p1, p2, p3; };
 cbuffer C0 : register(b0) { U u; };
@@ -95,9 +95,22 @@ float4 shade(float2 at) {
             m = r > .3 ? 1 - smoothstep(.2, .28, length(o - (r - .5) * .3)) : 0;
             if (part == 2 && f > .3 && uu < .25) m = 0;
             if (part == 7) m = 0;
+        } else if (pat >= 6) {                                                 // hero suit
+            if (part <= 1 || (part >= 3 && part <= 7)) m = 1;
+            if (part == 2 && hh > 0 && f > 0) {
+                float se = aa / u.headC.w;
+                if (pat == 6) m = cover(max(abs(uu - .03) - .27 + .10 * abs(l) - .05 * (1 - smoothstep(.0, .12, abs(l))), abs(l) - .93), se * 1.5);   // eye mask
+                else m = 1 - cover(length(float2(l * .92, uu + .62)) - .46, se * 1.5);                       // hood, open around the mouth
+            } else if (part == 2 && pat == 7) m = 1;
+            if (part == 2 && pat == 6 && hh > 0 && f <= 0) m = 1 - smoothstep(.08, .12, abs(uu - .03));       // the mask's band goes round
+            if (part == 8 && pat == 7) m = 1;
         }
         col = lerp(col, u.fur2.rgb, clamp(m, 0.0, 1.0));
-        if (u.p3.z == 1 && part == 7) col = u.inner.rgb;                       // fox socks
+        if (pat >= 6) {                                                        // boots and belt in the cape's colour
+            float ac = part == 7 ? 1.0 : (part == 4 || part == 6) ? smoothstep(.70, .74, T) : part == 0 ? 1 - smoothstep(.055, .075, abs(T - .30)) : 0.0;
+            col = lerp(col, u.acc.rgb, ac);
+        }
+        if (u.p3.z == 1 && part == 7 && pat < 6) col = u.inner.rgb;                       // fox socks
         if (u.p3.z == 3 && part == 12) col = u.fur2.rgb;                       // bear muzzle
         if (part == 8 && u.p3.z != 4) {                                        // inside of the ear
             float d = w.info.w > 0 ? dEar : dEar2, low = u.p3.z == 3 ? 1.0 : smoothstep(.12, .5, T);
@@ -108,7 +121,7 @@ float4 shade(float2 at) {
     if (part == 11 && u.p2.z < 5 && u.p3.w == 1) col = float3(.95, .75, .25) * lerp(.8, 1.05, clamp(nrm.y + .7, 0.0, 1.0));
 
     // Gently darker towards the ground, which gives light coats some volume
-    col *= lerp(float3(.945, .925, .90), ((float3)(1)), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
+    col *= lerp(float3(.945, .925, .90), float3(1, 1, 1), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
 
     // Soft crease where the head or a leg overlaps the body
     if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = lerp(col, u.lineC.rgb, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
@@ -126,7 +139,7 @@ float4 shade(float2 at) {
                 col = lerp(col, u.eye.rgb, cover(r - 1, fw));
                 col = lerp(col, u.pupil.rgb, cover(r - u.p3.y, fw));
                 float gl = u.p3.y > .8 ? .24 : .15;                              // a glint, on the same side in both eyes
-                col = lerp(col, ((float3)(1)), cover(length(g - float2(-.24, .30)) - gl, fw));
+                col = lerp(col, float3(1, 1, 1), cover(length(g - float2(-.24, .30)) - gl, fw));
             } else if (mode == 3) {
                 float r = length(e), a = atan2(e.y, e.x) / 6.28318 * (l > 0 ? 1 : -1);
                 float sp = abs(frac(r * 2.1 - a - u.view.w * 1.5) - .5) * 2;
@@ -134,8 +147,8 @@ float4 shade(float2 at) {
             } else {
                 float sg = mode == 1 ? 1 : -1; float2 g = float2(e.x, (e.y * sg + .45));
                 float arc = max(abs(length(g) - 1) - .17, -(g.y - .25));
-                float3 ec = dot(abs(u.eye.rgb - u.fur.rgb), ((float3)(1))) > .5 && u.p3.y < .8 ? u.eye.rgb : u.pupil.rgb;
-                if (dot(abs(ec - u.fur.rgb), ((float3)(1))) < .3) ec = u.eye.rgb;
+                float3 ec = dot(abs(u.eye.rgb - u.fur.rgb), float3(1, 1, 1)) > .5 && u.p3.y < .8 ? u.eye.rgb : u.pupil.rgb;
+                if (dot(abs(ec - u.fur.rgb), float3(1, 1, 1)) < .3) ec = u.eye.rgb;
                 col = lerp(col, ec, cover(arc, fw));
             }
         }
@@ -146,13 +159,13 @@ float4 shade(float2 at) {
             col = lerp(col, float3(.66, .13, .18), cover(mth, fa));
             col = lerp(col, float3(.95, .50, .52), cover(max(mth, (length((g + float2(0, .22 * k)) / float2(.13, .12)) - 1) * .12), fa));
             float tooth = max(abs(abs(l) - .09) - .035 * clamp((g.y + .02) / (.12 * k) , 0.0, 1.0), -g.y - .02);
-            col = lerp(col, ((float3)(1)), cover(max(tooth, mth), fa) * step(.4, k));
+            col = lerp(col, float3(1, 1, 1), cover(max(tooth, mth), fa) * step(.4, k));
         }
         if (u.p2.y >= 0) {                                                      // loading spinner on the forehead
             float2 g = float2(l, uu - .52); float r = length(g), a = atan2(g.x, g.y) / 6.28318;
             float cell = floor(a * 8 + .5), ca = cell / 8 * 6.28318; float2 c = float2(sin(ca), cos(ca)) * .155;
             float on = frac(cell / 8 - u.p2.y);
-            float3 sc = dot(u.fur.rgb, ((float3)(.33))) > .5 ? ((float3)(.1)) : ((float3)(1));
+            float3 sc = dot(u.fur.rgb, float3(.33, .33, .33)) > .5 ? float3(.1, .1, .1) : float3(1, 1, 1);
             col = lerp(col, sc, cover(length(g - c) - .036, fa) * lerp(.15, 1.0, on * on) * step(r, .3));
         }
     }
